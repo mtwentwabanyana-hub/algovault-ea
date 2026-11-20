@@ -19,6 +19,7 @@ import { momentumQuality, readMomentum, type MomentumRead, type QualityGrade } f
 import { biasSignal } from "./bias-signal";
 import { directionScores, type DirectionScores } from "./direction";
 import type { Series } from "./indicators";
+import { buildOmegaDecision, type OmegaDecision } from "./omega";
 
 /** Pure: apply the TP/SL engine to a directional decision: structure + ATR stop and one average structure-based target. */
 import { DEFAULT_TARGET_RR, MAX_TARGET_RR, MIN_TARGET_RR } from "./target-band";
@@ -60,8 +61,8 @@ export function withTpSl(sig: ProSignal, plan: TpSlPlan | undefined): ProSignal 
 }
 
 export type ProSignal =
-  | { ok: true; side: Side; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; confirmed?: boolean; mode?: "trend" | "range" | "transition"; breakout?: boolean; grade?: QualityGrade; momentum?: string; scores?: DirectionScores }
-  | { ok: true; side: "WAIT"; reason: string }
+  | { ok: true; side: Side; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; confirmed?: boolean; mode?: "trend" | "range" | "transition"; breakout?: boolean; grade?: QualityGrade; momentum?: string; scores?: DirectionScores; omega?: OmegaDecision; expiresAt?: number }
+  | { ok: true; side: "WAIT"; reason: string; omega?: OmegaDecision }
   | { ok: false; error: string };
 
 const toSignal = (best: Signal, interval: Interval, early: boolean): ProSignal => ({
@@ -129,6 +130,7 @@ export async function scanProSignal(symbol: string, candlesFn: CandlesFn, now = 
   const frames = (await Promise.all(SCAN_ORDER.map(async (interval) => {
     const feed = await candlesFn({ data: { symbol, interval, limit: 600 } }).catch((e: unknown): Feed => ({ ok: false, error: e instanceof Error ? e.message : lastError }));
     if (!feed.ok) { lastError = feed.error; return null; }
+    if (feed.candles.length < 60) { lastError = `${interval}: insufficient closed history`; return null; }
     const i = closedIndex(feed.candles, INTERVAL_MS[interval], now);
     const series = buildSeries(feed.candles);
     const key = perfKey(symbol, interval);
@@ -144,21 +146,18 @@ export async function scanProSignal(symbol: string, candlesFn: CandlesFn, now = 
     return { interval, result, smc, series, i, spread: feed.spread, momentum: readMomentum(series, i, interval) };
   }))).filter((f): f is { interval: Interval; result: ScanResult; smc: FrameSmc; series: Series; i: number; spread: number | undefined; momentum: MomentumRead } => !!f);
   if (frames.length === 0) return { ok: false, error: lastError };
-  const chosen = pickTimeframe(frames);
-  const plan = (side: Side, entry?: number) => { try { return planTpSl(side, frames.map((f) => f.smc), tpslFor(symbol, pro.tpsl, pro.tpslByMarket), entry); } catch { return undefined; } };
-  const scores = directionScores(frames.map((f) => ({ interval: f.interval, series: f.series, i: f.i, smc: f.smc.smc })));
-  const first = proDecision(chosen, frames, (x) => fitsSymbol(symbol, x));
-  if (!first.ok) return first;
-  // No WAIT: without a strategy setup the 1m/5m/15m direction scores choose BUY or SELL, with the shared stop/target plan.
-  const sig = first.side === "WAIT" ? noWait(first.reason, frames, scores, plan) ?? first : first;
-  if (!sig.ok) return sig;
+  const omega = buildOmegaDecision(symbol, frames, now, Math.max(60, pro.engine.confirmedThreshold));
+  if (!omega.signal) return { ok: true, side: "WAIT", reason: omega.reasons.join(" · "), omega };
+  const sig = toSignal(omega.signal, omega.signal.interval, false);
+  if (!sig.ok || sig.side === "WAIT") return sig;
   const verdict = referee ? await referee(symbol).catch(() => null) : null;
   const act = refereeAction(sig.side, verdict);
   // Gemini can only add confidence when it agrees, never turn a Pro signal into WAIT.
   if (sig.side === "WAIT") return sig;
   const out = act === "agree" && verdict ? { ...sig, confidence: Math.min(95, sig.confidence + 5), reason: `${sig.reason} · Gemini agrees: ${verdict.reason}` } : sig;
-  const graded = withMomentum(withTpSl(out, plan(out.side, out.entry)), frames.map((f) => f.momentum));
-  return graded.ok && graded.side !== "WAIT" ? { ...graded, scores, reason: `${graded.reason} · ${scores.text}` } : graded;
+  const graded = withMomentum(out, frames.map((f) => f.momentum));
+  if (graded.ok && graded.side !== "WAIT" && graded.grade === "C") return { ok: true, side: "WAIT", reason: `Weak momentum quality C — ${graded.momentum}`, omega: { ...omega, signal: undefined, marketEligible: false, direction: "NO TRADE", reasons: ["Weak momentum quality C"] } };
+  return graded.ok && graded.side !== "WAIT" ? { ...graded, scores: omega.scores, omega, expiresAt: omega.signal.expiresAt, reason: `${graded.reason} · ${omega.scores.text}` } : graded;
 }
 
 /** Pure: turn a no-setup moment into a direction-score signal (BUY/SELL from the scores, stop/target from the plan). */

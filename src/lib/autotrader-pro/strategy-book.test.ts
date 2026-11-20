@@ -136,7 +136,7 @@ describe("220-strategy book", () => {
   it("scans structure first, then breakouts, then pullback entries", () => {
     const ranks = SCAN_BOOK.map((d) => ROLE_ORDER.indexOf(roleOf(d)));
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-    expect(SCAN_BOOK.length).toBe(220);
+    expect(SCAN_BOOK.length).toBe(1100);
   });
   it("smart money buys the first rejected retest of a fair-value gap left by a structure-breaking displacement", () => {
     const out: Candle[] = [];

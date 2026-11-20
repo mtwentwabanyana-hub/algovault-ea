@@ -5,6 +5,7 @@
  */
 import type { StrategyPerf } from "./engine";
 import { BOOK } from "./strategy-book";
+import { EXECUTABLE_CONFIGURATIONS, parentStrategyId } from "./strategy-genome";
 import { marketClass, SYMBOL_PROFILES, type MarketClass } from "./symbol-fit";
 import type { Interval } from "./types";
 
@@ -15,16 +16,16 @@ export interface LibraryEntry {
 }
 export const LIBRARY_INTERVALS: Interval[] = ["1m", "5m", "15m"];
 const CLASSES = Object.keys(SYMBOL_PROFILES) as MarketClass[];
-const family = (id: string) => id.replace(/\d+$/, "");
+const family = (id: string) => parentStrategyId(id).replace(/\d+$/, "");
 
-export const STRATEGY_LIBRARY: LibraryEntry[] = BOOK.flatMap((d) =>
+export const STRATEGY_LIBRARY: LibraryEntry[] = EXECUTABLE_CONFIGURATIONS.flatMap((d) =>
   (d.frames ?? LIBRARY_INTERVALS).filter((f) => LIBRARY_INTERVALS.includes(f)).flatMap((interval) =>
     CLASSES.filter((m) => !SYMBOL_PROFILES[m].avoid.includes(family(d.id))).map((market) => ({
-      id: `${d.id}-${interval}-${market}`, strategy: d.id, name: d.name, family: family(d.id), mode: d.mode, role: d.role, interval, market,
+      id: `${d.id}-${interval}-${market}`, strategy: d.id, name: d.name, family: family(d.id), mode: BOOK.find((b) => b.id === parentStrategyId(d.id))?.mode ?? "trend", role: BOOK.find((b) => b.id === parentStrategyId(d.id))?.role ?? "continuation", interval, market,
       entry: d.description,
       exit: "One broker-side TP: nearest structure level inside 1:1–1:1.8R (else 1.5R), capped before the next obstacle",
       stop: "Structural stop behind the swing/invalidation + ATR buffer, never tighter than market noise",
-      direction: d.mode === "range" ? "Fades range edges only when ADX shows no clean trend" : d.mode === "transition" ? "Trades the confirmed change of state" : "With the EMA trend bias only",
+      direction: BOOK.find((b) => b.id === parentStrategyId(d.id))?.mode === "range" ? "Fades range edges only when ADX shows no clean trend" : "Confirmed setup with M15 context, M5 structure and M1 timing",
     })),
   ),
 );
@@ -48,6 +49,5 @@ export function libraryStatus(p: StrategyPerf | undefined, enabled = true): Libr
   if (!enabled) return "disabled";
   if (!p || p.trades < LIBRARY_MIN_TRADES) return "untested";
   if (p.underperforming || p.expectancyR <= 0 || p.profitFactor < 1) return "underperforming";
-  if (p.trades >= 50 && p.profitFactor >= 1.3) return "validated";
   return "tested";
 }

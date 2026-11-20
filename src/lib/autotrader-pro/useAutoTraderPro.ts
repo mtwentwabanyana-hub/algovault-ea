@@ -22,10 +22,12 @@ import { SCAN_BOOK } from "./strategy-policy";
 import { pickTimeframe, SCAN_ORDER, SCAN_INTERVALS, summarizeFrame, type FrameSummary } from "./timeframes";
 import type { Series } from "./indicators";
 import type { Candle, Interval, Signal, StrategyId } from "./types";
+import { buildOmegaDecision, type OmegaDecision } from "./omega";
 
 export interface SymbolScan {
   /** Exactly as the user typed it; sent to the broker unchanged. */
   symbol: string;
+  omega?: OmegaDecision;
   at: number;
   /** Timeframe picked automatically for signals and entries. */
   interval?: Interval;
@@ -94,12 +96,12 @@ export function useAutoTraderPro(running: boolean) {
   /** Sends `count` orders to the connected account and records how many the broker filled. */
   const sendOrders = useCallback(async (
     journalId: string, acct: ConnectedAccount,
-    o: { symbol: string; side: Signal["side"]; lot: number; slDist: number; tpDist: number; digits: number; count: number },
+    o: { symbol: string; side: Signal["side"]; lot: number; slDist: number; tpDist: number; digits: number; count: number; sl: number; tp: number; expiresAt: number; signalId: string },
   ): Promise<{ filled: number; error?: string }> => {
     try {
       const res = await execFn({ data: { platform: acct.platform, login: acct.login, password: acct.password, server: acct.server, ...o, comment: "AlgoVault Pro" } });
       const results = (res?.results ?? []) as Array<{ ok: boolean; error?: string }>;
-      const filled = res?.ok ? results.filter((r) => r.ok).length || 1 : 0;
+      const filled = results.filter((r) => r.ok).length;
       const failed = results.find((r) => !r.ok)?.error;
       const error = filled > 0 ? failed : res?.error ?? failed ?? "Rejected by broker";
       tradeLog.executed(journalId, filled, o.count, error ?? undefined);
@@ -126,6 +128,7 @@ export function useAutoTraderPro(running: boolean) {
       const feed = await candlesFn({ data: { symbol, interval, limit: 600 } }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Market data unavailable", needsKey: false, dataSymbol: undefined }));
       if (!feed.ok) return { interval, error: feed.error, needsKey: "needsKey" in feed ? !!feed.needsKey : false, dataSymbol: feed.dataSymbol };
       const candles = feed.candles;
+      if (candles.length < 60) return { interval, error: "Insufficient closed-candle history", needsKey: false };
       const i = closedIndex(candles, INTERVAL_MS[interval], now);
       const series = buildSeries(candles);
       const key = perfKey(symbol, interval);
@@ -147,8 +150,12 @@ export function useAutoTraderPro(running: boolean) {
       return { symbol, at: now, error: err?.error ?? "Market data unavailable", needsKey: err?.needsKey ?? false, dataSymbol: err?.dataSymbol, tv, frames: summaries };
     }
     const { candles, i, result, interval, source, dataSymbol, spread } = chosen;
+    const omega = buildOmegaDecision(symbol, frames, now, Math.max(60, pro.engine.confirmedThreshold));
+    // All displayed/executable primary signals now come from the same approval used by the home robot.
+    result.best = omega.signal;
+    if (!omega.marketEligible) result.summary = omega.reasons.join(" · ");
     const price = candles[candles.length - 1].c;
-    const scan: SymbolScan = { symbol, at: now, interval, frames: summaries, source, dataSymbol, price, spread, result, tv, lastBar: candles[i] };
+    const scan: SymbolScan = { symbol, at: now, interval, frames: summaries, source, dataSymbol, price, spread, result, tv, lastBar: candles[i], omega };
 
     // ---- Multi-timeframe Smart Money confluence (closed bars only) ----
     const smc = frames.map((f) => ({ interval: f.interval, read: readSmc(f.series, f.i) }));
@@ -242,7 +249,7 @@ export function useAutoTraderPro(running: boolean) {
 
     // ---- Entries ----
     const fresh = getProState();
-    const entrySig = result.best ?? (fresh.mode === "paper" && fresh.paperIncludeEarly ? result.early.find((x) => x.confidence >= fresh.engine.confirmedThreshold) : undefined);
+    const entrySig = omega.signal;
     if (fresh.mode !== "analysis" && entrySig) {
       const mode = fresh.mode;
       const account = accountState(tradeLog.journal(), mode, fresh.risk, now);
@@ -281,7 +288,7 @@ export function useAutoTraderPro(running: boolean) {
           const slDist = +Math.abs(entrySig.entry - entrySig.stopLoss).toFixed(digits), tpDist = +Math.abs(entrySig.takeProfit - entrySig.entry).toFixed(digits);
           const id = tradeLog.signal({ side: entrySig.side, symbol, sl: +entrySig.stopLoss.toFixed(digits), tp: +entrySig.takeProfit.toFixed(digits), entry: +price.toFixed(digits), confidence: entrySig.confidence, strategy: entrySig.strategyName, reason: entrySig.reason, market: marketText(result), mode: "live" });
           tradeLog.updateRecord(id, { lots: size.lots, stage: entrySig.stage });
-          await sendOrders(id, acct, { symbol, side: entrySig.side, lot: size.lots, slDist, tpDist, digits, count }).finally(() => { liveBusy.current = false; });
+          await sendOrders(id, acct, { symbol, side: entrySig.side, lot: size.lots, slDist, tpDist, digits, count, sl: entrySig.stopLoss, tp: entrySig.takeProfit, expiresAt: entrySig.expiresAt, signalId: entrySig.id }).finally(() => { liveBusy.current = false; });
         }
       }
     }
@@ -350,17 +357,18 @@ export function useAutoTraderPro(running: boolean) {
     if (Date.now() > sig.expiresAt) return { ok: false, message: "This signal has expired — wait for the next scan." };
     const p = portalRef.current;
     const scan = scans[symbol];
+    if (!scan?.omega?.marketEligible || scan.omega.signal?.id !== sig.id) return { ok: false, message: "Omega approval is missing or changed — wait for a fresh eligible setup." };
     const digits = digitsFor(symbol);
     const pair = p.eas.find((e) => e.id === p.activeEAId)?.symbols.find((x) => x.symbol.toUpperCase() === symbol.toUpperCase());
     const pairLot = Number(pair?.lotSize);
     const lot = Number.isFinite(pairLot) && pairLot > 0 ? pairLot : scan?.size?.lots ?? 0.01;
     const ref = scan?.price ?? sig.entry;
     const slDist = +Math.abs(ref - sig.stopLoss).toFixed(digits), tpDist = +Math.abs(sig.takeProfit - ref).toFixed(digits);
-    if (!(slDist > 0) || !(tpDist > 0)) return { ok: false, message: "Price has already moved past the stop or target — signal no longer valid." };
+    if (!(sig.side === "BUY" ? sig.stopLoss < ref && sig.takeProfit > ref : sig.stopLoss > ref && sig.takeProfit < ref)) return { ok: false, message: "Price has already moved past the stop or target — signal no longer valid." };
     const market = scan?.result ? marketText(scan.result) : undefined;
     const id = tradeLog.signal({ side: sig.side, symbol, sl: +sig.stopLoss.toFixed(digits), tp: +sig.takeProfit.toFixed(digits), entry: +ref.toFixed(digits), confidence: sig.confidence, strategy: sig.strategyName, reason: `Manual execute: ${sig.reason}`, market, mode: "live" });
     tradeLog.updateRecord(id, { lots: lot, stage: sig.stage });
-    const { filled, error } = await sendOrders(id, acct, { symbol, side: sig.side, lot, slDist, tpDist, digits, count });
+    const { filled, error } = await sendOrders(id, acct, { symbol, side: sig.side, lot, slDist, tpDist, digits, count, sl: sig.stopLoss, tp: sig.takeProfit, expiresAt: sig.expiresAt, signalId: sig.id });
     return filled > 0
       ? { ok: true, message: `${filled} of ${count} ${sig.side} ${symbol} trade${count > 1 ? "s" : ""} (${lot} lots each) sent to ${acct.label} with stop loss and take profit.` }
       : { ok: false, message: error ?? "Rejected by broker" };

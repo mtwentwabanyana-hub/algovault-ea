@@ -132,10 +132,12 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
               const res = (await exec({ data: {
                 platform: String(s.platform).toUpperCase() === "MT5" ? "mt5" : "mt4",
                 login, password, server, symbol: s.symbol, side, lot,
+                sl, tp: shownTp, expiresAt: sig.expiresAt, signalId: sig.id,
+                riskBudgetZar: sa.currency === "ZAR" && sa.lossCap ? Math.min(100, Number(sa.maxLoss) || 100) : 100,
                 slDist: round(slDist) || slDist, tpDist: round(g.tpDist) || g.tpDist, digits,
                 comment: `${eaName ?? "AlgoVault"}~AlgoVault`, count: g.count,
               } })) as { ok?: boolean; error?: string; results?: Array<{ ok: boolean }> };
-              done += (res.results ?? []).filter((x) => x.ok).length || (res?.ok ? g.count : 0);
+              done += (res.results ?? []).filter((x) => x.ok).length;
               okAny ||= !!res?.ok;
               err = res?.error ?? (res?.ok ? err : "Rejected by broker");
             }
