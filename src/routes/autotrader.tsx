@@ -15,6 +15,7 @@ import { PerformancePanel } from "@/components/autotrader/PerformancePanel";
 import { ProSettings } from "@/components/autotrader/ProSettings";
 import { StrategyLibraryPanel } from "@/components/autotrader/StrategyLibraryPanel";
 import { ScannerBoard } from "@/components/autotrader/ScannerBoard";
+import { OmegaPanel } from "@/components/autotrader/OmegaPanel";
 import { DEFAULT_WATCHLIST } from "@/lib/autotrader-pro/scanner-board";
 import { sideTone } from "@/components/autotrader/ui-bits";
 import { usePortalStore } from "@/lib/portal-store";
@@ -31,10 +32,10 @@ import type { TradingMode } from "@/lib/autotrader-pro/types";
 export const Route = createFileRoute("/autotrader")({
   head: () => ({
     meta: [
-      { title: "AutoTrader Pro — Algo Vault EA" },
-      { name: "description", content: "Multi-strategy market scanner with early and confirmed BUY/SELL signals, risk controls, paper trading and walk-forward backtests." },
-      { property: "og:title", content: "AutoTrader Pro — Algo Vault EA" },
-      { property: "og:description", content: "Adaptive strategy selection, ATR risk management, paper and live modes, and measured strategy performance." },
+      { title: "Omega Intelligence — AlgoVault AutoTrader Pro" },
+      { name: "description", content: "AlgoVault Omega: explainable multi-timeframe decisions, executable strategy configurations, planned-risk safeguards and recorded walk-forward tests." },
+      { property: "og:title", content: "Omega Intelligence — AlgoVault AutoTrader Pro" },
+      { property: "og:description", content: "Evidence-led market analysis with broker-verified planned-risk checks and honest strategy validation status." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -77,7 +78,7 @@ function Dashboard() {
   const pro = useProState();
   const { eas, activeEAId } = usePortalStore();
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState("board");
+  const [tab, setTab] = useState("omega");
   const [focus, setFocus] = useState(pro.symbols[0] ?? "BTCUSD");
   const [adding, setAdding] = useState("");
   const [modeNote, setModeNote] = useState<string | null>(null);
@@ -124,7 +125,7 @@ function Dashboard() {
           <div className="flex items-center gap-2 min-w-0">
             <Button asChild variant="ghost" size="icon" aria-label="Back to the mentor portal"><Link to="/dashboard"><ArrowLeft className="size-5" /></Link></Button>
             <div className="min-w-0">
-              <h1 className="font-display text-xl font-bold leading-tight">AutoTrader Pro</h1>
+              <h1 className="font-display text-xl font-bold leading-tight">AlgoVault Omega</h1>
               <p className="text-[11px] text-muted-foreground truncate">
                 {running ? (busy ? "Scanning markets…" : `Live scanning · next in ${Math.max(0, Math.round(((nextAt ?? now) - now) / 1000))}s`) : "Stopped"} · {pro.mode} mode
               </p>
@@ -173,13 +174,15 @@ function Dashboard() {
         <p className="mt-2 text-[11px] text-muted-foreground">Timeframes: {SCAN_INTERVALS.join(" · ")} scanned automatically — the strongest setup is used.</p>
 
         <Tabs value={tab} onValueChange={setTab} className="mt-4">
-          <TabsList className="grid w-full grid-cols-5 [&>button]:px-1 [&>button]:text-[11px]">
+          <TabsList className="flex w-full overflow-x-auto [&>button]:min-w-fit [&>button]:flex-1 [&>button]:px-2 [&>button]:text-[11px]">
+            <TabsTrigger value="omega">Omega</TabsTrigger>
             <TabsTrigger value="board">Orders</TabsTrigger>
             <TabsTrigger value="scan">Scanner</TabsTrigger>
             <TabsTrigger value="trades">Trades</TabsTrigger>
             <TabsTrigger value="perf">Performance</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
+          <TabsContent value="omega" className="mt-3"><OmegaPanel decision={scans[focusSym]?.omega} adminControls /></TabsContent>
           <TabsContent value="board" className="mt-3"><ScannerBoard scans={scans} symbols={pro.symbols} now={now} onMarket={executeSignal} /></TabsContent>
           <TabsContent value="scan" className="mt-3 space-y-3"><MarketChangePanel scan={scans[focusSym]} now={now} /><MtfPanel scan={scans[focusSym]} now={now} /><MarketPanel scan={scans[focusSym]} now={now} onExecute={executeSignal} /></TabsContent>
           <TabsContent value="trades" className="mt-3"><TradesPanel scans={scans} now={now} /></TabsContent>

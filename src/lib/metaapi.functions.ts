@@ -12,6 +12,7 @@ import {
 } from "@/lib/mtapi-online.server";
 import { closeVerified, freshSession } from "@/lib/guard-core.server";
 import { omegaPreflight } from "@/lib/omega-execution.server";
+import { reserveOmegaOrder, approveOmegaReservation, settleOmegaOrder } from "@/lib/omega-ledger.server";
 
 /**
  * Broker integration via mtapi.io (MT4 + MT5).
@@ -74,8 +75,12 @@ export const executeTrade = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const c = await mtConnect(data.platform, data.login, data.password, data.server);
     if (!c.ok) return { ok: false as const, error: c.error, ticket: null, results: [] as Array<{ ok: boolean; ticket?: number | string | null; error?: string }> };
-    const approval = await omegaPreflight(data.platform, c.token, data);
-    if (!approval.ok) return { ok: false, error: approval.error, ticket: null, results: [] };
+    const reservation = await reserveOmegaOrder(data, data.signalId ?? `${data.symbol}:${data.side}:${Math.floor(Date.now() / 60000)}`, data.symbol, data.side);
+    if (!reservation.ok) return { ok: false, error: reservation.error, ticket: null, results: [] };
+    const approval = await omegaPreflight(data.platform, c.token, data).catch(() => ({ ok: false as const, error: "Omega preflight unavailable — not sent" }));
+    if (!approval.ok) { await settleOmegaOrder(reservation.id, "rejected", [], approval.error); return { ok: false, error: approval.error, ticket: null, results: [] }; }
+    const daily = await approveOmegaReservation(reservation.id, reservation.accountHash, approval.signal.id, approval.risk.plannedRiskZar);
+    if (!daily.ok) { await settleOmegaOrder(reservation.id, "rejected", [], daily.error); return { ok: false, error: daily.error, ticket: null, results: [] }; }
     const results: Array<{ ok: boolean; ticket?: number | string | null; error?: string }> = [];
     // Serial orders plus broker readback; never open naked and widen protection after rejection.
     for (let k = 0; k < approval.risk.count; k++) {
@@ -94,6 +99,8 @@ export const executeTrade = createServerFn({ method: "POST" })
     }
     await mtDisconnect(data.platform, c.token);
     const anyOk = results.some((r) => r.ok);
+    const tickets = results.flatMap((r) => r.ticket ? [r.ticket] : []);
+    await settleOmegaOrder(reservation.id, results.some((r) => !r.ok && r.ticket) ? "unconfirmed" : anyOk ? "confirmed" : "rejected", tickets, results.find((r) => !r.ok)?.error);
     const first = results[0];
     return {
       ok: anyOk,

@@ -23,6 +23,7 @@ import { pickTimeframe, SCAN_ORDER, SCAN_INTERVALS, summarizeFrame, type FrameSu
 import type { Series } from "./indicators";
 import type { Candle, Interval, Signal, StrategyId } from "./types";
 import { buildOmegaDecision, type OmegaDecision } from "./omega";
+import { recordOmegaDecision } from "./omega-state";
 
 export interface SymbolScan {
   /** Exactly as the user typed it; sent to the broker unchanged. */
@@ -151,6 +152,7 @@ export function useAutoTraderPro(running: boolean) {
     }
     const { candles, i, result, interval, source, dataSymbol, spread } = chosen;
     const omega = buildOmegaDecision(symbol, frames, now, Math.max(60, pro.engine.confirmedThreshold));
+    recordOmegaDecision(omega);
     // All displayed/executable primary signals now come from the same approval used by the home robot.
     result.best = omega.signal;
     if (!omega.marketEligible) result.summary = omega.reasons.join(" · ");
@@ -326,6 +328,7 @@ export function useAutoTraderPro(running: boolean) {
       const series = buildSeries(candles);
       const results = [];
       for (const def of SCAN_BOOK) {
+        if (def.frames && !def.frames.includes(interval)) continue;
         await new Promise((r) => setTimeout(r, 0)); // keep the page responsive between strategies
         results.push(walkForward(series, def, pro.risk, pro.engine.sessions));
       }

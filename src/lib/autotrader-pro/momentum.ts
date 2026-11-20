@@ -99,7 +99,7 @@ export function readMomentum(s: Series, i: number, interval?: Interval): Momentu
   }
   const prob = Math.min(95, p);
   const shift = toward && prob >= 30 ? { toward, probability: prob, evidence } : undefined;
-  const text = `${tf}momentum ${word(dir)} ${strength}/100 (${phase})${turn ? ` · just turned ${turn}` : ""}${shift ? ` · next shift ${shift.toward} ${shift.probability}%` : ""}`;
+  const text = `${tf}momentum ${word(dir)} ${strength}/100 (${phase})${turn ? ` · just turned ${turn}` : ""}${shift ? ` · next-shift evidence ${shift.toward} ${shift.probability}/100 (uncalibrated score)` : ""}`;
   return { interval, dir, strength, phase, shift, text, turn };
 }
 
@@ -123,7 +123,7 @@ export function readDirectionChange(reads: MomentumRead[]): DirectionChange | un
       : { toward, stage: "early", text: `1m + 5m turning ${toward} against a strong 15m trend` };
   }
   if (m1.dir !== 0 && m1.turn === sideOf(m1.dir) && m5.dir !== m1.dir && m5.shift?.toward === m1.turn && m5.shift.probability >= 50) {
-    return { toward: m1.turn, stage: "early", text: `1m just turned ${m1.turn}, 5m shift ${m5.shift.probability}% likely` };
+    return { toward: m1.turn, stage: "early", text: `1m just turned ${m1.turn}, 5m shift evidence ${m5.shift.probability}/100` };
   }
   return undefined;
 }
@@ -159,8 +159,8 @@ export function momentumQuality(side: Side, reads: MomentumRead[]): MomentumQual
   if (aligned === 2) notes.push(`5m + 15m momentum push ${side}`);
   else if (aligned === 1) notes.push(`One lead frame pushes ${side}`);
   if (against > 0) notes.push(`${against} lead frame${against > 1 ? "s" : ""} push the other way`);
-  if (shiftFor >= 50) notes.push(`Next momentum shift toward ${side} (${shiftFor}%) — early entry`);
-  if (shiftAgainst >= 50) notes.push(`Warning: momentum may shift against ${side} (${shiftAgainst}%)`);
+  if (shiftFor >= 50) notes.push(`Next-shift evidence toward ${side} (${shiftFor}/100)`);
+  if (shiftAgainst >= 50) notes.push(`Warning: opposing shift evidence (${shiftAgainst}/100)`);
   if (fading15) notes.push("15m momentum fading");
   if (m1Against) notes.push("1m still against — timing not ideal");
   // 1m + 5m change detection: a confirmed change toward the signal lifts it to A; one against it steps the grade down (confirmed → C, lower confidence).

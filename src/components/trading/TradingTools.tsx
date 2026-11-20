@@ -3,11 +3,13 @@ import { Calculator, Clock, Target } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { marketSession, sessionStatuses } from "@/lib/market-session";
 import { calcLots, type CalcMarket } from "@/lib/lot-calculator";
+import { TradingOmegaPanel } from "@/components/autotrader/OmegaPanel";
 
-/** Display-only trading helpers. Nothing here reads accounts or places orders. */
+/** Trading helpers plus the shared Omega decision and account emergency controls. */
 export function TradingTools() {
   return (
     <div className="mt-6 space-y-5">
+      <TradingOmegaPanel />
       <SessionsBoard />
       <LotCalculator />
     </div>

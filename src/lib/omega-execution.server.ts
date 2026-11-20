@@ -44,6 +44,10 @@ export async function brokerRiskSpec(platform: Platform, token: string, symbol: 
 
 export async function omegaPreflight(platform: Platform, token: string, x: OmegaOrderRequest, pending?: { type: OrderType; entry: number }) {
   const fail = (error: string) => ({ ok: false as const, error });
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const lock = await supabaseAdmin.from("app_settings").select("value").eq("key", "omega_stop_new_trades").maybeSingle();
+  if (lock.error) return fail("Global entry-lock status unavailable — fail closed");
+  if (lock.data?.value === "true") return fail("Omega emergency entry lock — new trades stopped; broker protection remains active");
   if (x.expiresAt !== undefined && Date.now() >= x.expiresAt) return fail("Signal expired — not sent");
   const signal = await liveOmegaSignal(x.symbol);
   if (!signal.ok || signal.side === "WAIT" || signal.side !== x.side) return fail(signal.ok ? signal.side === "WAIT" ? signal.reason : "Omega direction changed — not sent" : signal.error);

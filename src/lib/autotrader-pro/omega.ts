@@ -6,6 +6,8 @@ import { readSmc, type SmcRead } from "./smc";
 import { BOOK } from "./strategy-book";
 import { parentStrategyId } from "./strategy-genome";
 import { fitsSymbol } from "./symbol-fit";
+import { readMomentum, momentumQuality } from "./momentum";
+import { marketSession } from "../market-session";
 import type { Series } from "./indicators";
 import type { Interval, Signal, Side } from "./types";
 
@@ -53,6 +55,8 @@ export function buildOmegaDecision(instrument: string, frames: OmegaFrame[], now
   const smcs = new Map(usable.map((f) => [f.interval, readSmc(f.series, f.i)]));
   const scores = directionScores(usable.map((f) => ({ ...f, smc: smcs.get(f.interval) })));
   const reasons: string[] = [], evidence: string[] = [], unavailable: string[] = [];
+  const session = marketSession(instrument, new Date(now));
+  if (session.quality === "closed") reasons.push(session.reason);
   for (const iv of ["15m", "5m", "1m"] as const) {
     const f = usable.find((x) => x.interval === iv), c = f?.series.candles[f.i];
     if (!f || !c) reasons.push(`${iv} closed-candle history is insufficient`);
@@ -74,6 +78,9 @@ export function buildOmegaDecision(instrument: string, frames: OmegaFrame[], now
   const sig = candidates[0];
   if (!sig) reasons.push("No confirmed, regime-compatible strategy setup; direction scores alone never authorize a trade");
   if (sig) {
+    const quality = momentumQuality(sig.side, usable.map((f) => readMomentum(f.series, f.i, f.interval)));
+    if (quality.grade === "C") reasons.push("Weak momentum quality C — no entry");
+    evidence.push(`Session: ${session.name}`, `Momentum quality ${quality.grade}: ${quality.notes.join("; ")}`);
     const macro = smcs.get("15m"), setup = smcs.get("5m");
     const d = sig.side === "BUY" ? 1 : -1;
     const sideScore = sig.side === "BUY" ? scores.buy : scores.sell;

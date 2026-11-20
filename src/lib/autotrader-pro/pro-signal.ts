@@ -153,10 +153,8 @@ export async function scanProSignal(symbol: string, candlesFn: CandlesFn, now = 
   const verdict = referee ? await referee(symbol).catch(() => null) : null;
   const act = refereeAction(sig.side, verdict);
   // Gemini can only add confidence when it agrees, never turn a Pro signal into WAIT.
-  if (sig.side === "WAIT") return sig;
   const out = act === "agree" && verdict ? { ...sig, confidence: Math.min(95, sig.confidence + 5), reason: `${sig.reason} · Gemini agrees: ${verdict.reason}` } : sig;
   const graded = withMomentum(out, frames.map((f) => f.momentum));
-  if (graded.ok && graded.side !== "WAIT" && graded.grade === "C") return { ok: true, side: "WAIT", reason: `Weak momentum quality C — ${graded.momentum}`, omega: { ...omega, signal: undefined, marketEligible: false, direction: "NO TRADE", reasons: ["Weak momentum quality C"] } };
   return graded.ok && graded.side !== "WAIT" ? { ...graded, scores: omega.scores, omega, expiresAt: omega.signal.expiresAt, reason: `${graded.reason} · ${omega.scores.text}` } : graded;
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { mtConnect, mtOpenedOrders, mtPendingCancel, mtPendingSend, mtSymbolInfo, type Platform } from "@/lib/mtapi-online.server";
 import { specFor, validateOrder, roundToTick, type InstrumentSpec } from "@/lib/autotrader-pro/order-planner";
 import { omegaPreflight } from "./omega-execution.server";
+import { reserveOmegaOrder, approveOmegaReservation, settleOmegaOrder } from "./omega-ledger.server";
 
 /**
  * Pending-order execution on the connected MetaTrader account (mtapi.io bridge).
@@ -33,9 +34,15 @@ export const placePendingOrder = createServerFn({ method: "POST" })
     const errs = validateOrder(data.type, entry, sl, [tp], info.quote, spec);
     if (errs.length) return { ok: false as const, status: "rejected" as const, error: `Not sent — ${errs.join("; ")}`, quote: info.quote };
     if (Date.now() >= data.expiresAt) return { ok: false as const, status: "rejected" as const, error: "Not sent — setup expired" };
-    const approval = await omegaPreflight(data.platform, c.token, { ...data, side: data.type.startsWith("BUY") ? "BUY" : "SELL", lot: data.lots, count: 1 }, { type: data.type, entry });
-    if (!approval.ok) return { ok: false as const, status: "rejected" as const, error: approval.error };
+    const side = data.type.startsWith("BUY") ? "BUY" : "SELL";
+    const reservation = await reserveOmegaOrder(data, `${data.symbol}:${side}:${Math.floor(Date.now() / 60000)}`, data.symbol, side);
+    if (!reservation.ok) return { ok: false as const, status: "rejected" as const, error: reservation.error };
+    const approval = await omegaPreflight(data.platform, c.token, { ...data, side, lot: data.lots, count: 1 }, { type: data.type, entry }).catch(() => ({ ok: false as const, error: "Omega preflight unavailable" }));
+    if (!approval.ok) { await settleOmegaOrder(reservation.id, "rejected", [], approval.error); return { ok: false as const, status: "rejected" as const, error: approval.error }; }
+    const daily = await approveOmegaReservation(reservation.id, reservation.accountHash, approval.signal.id, approval.risk.plannedRiskZar);
+    if (!daily.ok) { await settleOmegaOrder(reservation.id, "rejected", [], daily.error); return { ok: false as const, status: "rejected" as const, error: daily.error }; }
     const r = await mtPendingSend(data.platform, { id: c.token, symbol: data.symbol, type: data.type, price: approval.entry, lots: approval.risk.lot, stoploss: approval.sl, takeprofit: approval.tp, expiration: Math.min(data.expiresAt, approval.signal.expiresAt ?? data.expiresAt) });
+    await settleOmegaOrder(reservation.id, r.ok ? "confirmed" : /timed out|Network/i.test(r.error) ? "unconfirmed" : "rejected", r.ok ? [r.ticket] : [], r.ok ? undefined : r.error);
     if (!r.ok) return { ok: false as const, status: "rejected" as const, error: `Broker rejected: ${r.error}`, quote: info.quote };
     return { ok: true as const, status: "pending" as const, ticket: r.ticket, entry, sl, tp, quote: info.quote, specSource: spec.source };
   });

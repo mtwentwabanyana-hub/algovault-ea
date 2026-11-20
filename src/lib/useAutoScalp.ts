@@ -12,6 +12,7 @@ import { scanProSignal, type CandlesFn } from "@/lib/autotrader-pro/pro-signal";
 import { capLoss } from "@/lib/autotrader-pro/loss-cap";
 import { smallAccount } from "@/lib/small-account-prefs";
 import { loadRobotProState } from "@/lib/autotrader-pro/shared-config-client";
+import { recordOmegaDecision } from "@/lib/autotrader-pro/omega-state";
 
 interface Opts {
   eaId?: string | null; eaName?: string | null;
@@ -79,6 +80,7 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
             continue;
           }
           const sig = await scanProSignal(s.symbol, candles, Date.now(), await loadRobotProState(), (symbol) => gemini({ data: { symbol } }));
+          if (sig.ok && sig.omega) recordOmegaDecision(sig.omega);
           if (!canExecute()) return;
           if (!sig.ok) { tradeLog.error(`>> ${s.symbol}: market data unavailable (${sig.error.slice(0, 120)}) — retrying`); continue; }
           if (sig.side === "WAIT") {
