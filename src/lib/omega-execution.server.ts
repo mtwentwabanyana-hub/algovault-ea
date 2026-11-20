@@ -95,5 +95,5 @@ export async function omegaPreflight(platform: Platform, token: string, x: Omega
   }
   if (openRisk + risk.plannedRiskZar > 300) return fail("Maximum total planned open risk R300 exceeded");
   if (Date.now() >= (signal.expiresAt ?? 0) || (x.expiresAt !== undefined && Date.now() >= x.expiresAt)) return fail("Signal expired during broker checks");
-  return { ok: true as const, entry, sl, tp, risk, spec, signal };
+  return { ok: true as const, entry, sl, tp, risk, riskSpec, spec, signal };
 }

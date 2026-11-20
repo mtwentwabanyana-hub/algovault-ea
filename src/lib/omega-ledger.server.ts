@@ -11,6 +11,8 @@ export async function reserveOmegaOrder(account: { platform: string; login: stri
 export async function approveOmegaReservation(id: string, accountHash: string, signalKey: string, risk: number) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+  const unresolved = await supabaseAdmin.from("omega_order_ledger").select("id").eq("account_hash", accountHash).eq("status", "unconfirmed").limit(1);
+  if (unresolved.error || unresolved.data?.length) return { ok: false, error: "Unconfirmed broker outcome requires reconciliation before new entries" };
   const { data, error } = await supabaseAdmin.from("omega_order_ledger").select("planned_risk_zar,status").eq("account_hash", accountHash).gte("created_at", day.toISOString()).neq("id", id);
   if (error) return { ok: false, error: "Daily risk ledger unavailable" };
   if (data?.some((x) => x.status === "unconfirmed")) return { ok: false, error: "Unconfirmed broker outcome requires reconciliation before new entries" };

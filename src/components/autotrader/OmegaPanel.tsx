@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { ShieldCheck, ShieldAlert, Ban, XCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { smallAccount, useSmallAccount } from "@/lib/small-account-prefs";
 import { EXECUTABLE_CONFIGURATIONS } from "@/lib/autotrader-pro/strategy-genome";
 import { BOOK } from "@/lib/autotrader-pro/strategy-book";
 import { useOmegaDecisions } from "@/lib/autotrader-pro/omega-state";
@@ -16,6 +18,7 @@ const number = (n: number | null | undefined) => n == null || !Number.isFinite(n
 
 export function OmegaPanel({ decision, adminControls = false }: { decision?: OmegaDecision; adminControls?: boolean }) {
   const portal = usePortalStore(), pro = useProState();
+  const prefs = useSmallAccount();
   const account = connectedAccount(portal);
   const emergency = useServerFn(omegaEmergencyAccount), lock = useServerFn(setOmegaLockdown), positionsFn = useServerFn(getOpenTrades);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
@@ -52,10 +55,11 @@ export function OmegaPanel({ decision, adminControls = false }: { decision?: Ome
       {stat("Market regime", decision?.regime ?? "UNKNOWN REGIME")}{stat("M15 context", decision?.m15Bias ?? "Unknown")}{stat("M5 confirmation", decision?.m5Confirmation ?? "Unknown")}{stat("M1 timing", decision?.m1Execution ?? "No closed trigger")}
       {stat("BUY evidence", decision ? `${decision.scores.buy}/100` : "Unscanned")}{stat("SELL evidence", decision ? `${decision.scores.sell}/100` : "Unscanned")}{stat("NO-TRADE evidence", decision ? `${decision.scores.noTrade}/100` : "Unscanned")}{stat("Strategy agreement", decision?.strategyAgreement ?? "Unscanned")}
       {stat("Entry zone", decision?.entryZone ? decision.entryZone.map(number).join(" – ") : "None")}{stat("Stop-loss", number(decision?.stopLoss))}{stat("Take-profit", number(decision?.takeProfit))}{stat("Reward / risk before costs", decision?.rewardRisk ? `${decision.rewardRisk.toFixed(2)}R` : "Unverified")}
-      {stat("Planned risk · ZAR", decision?.plannedRiskZar == null ? "Pending broker checks" : `R${decision.plannedRiskZar.toFixed(2)}`)}{stat("Risk budget inclusive of costs", "R100 · adjustable downward")}{stat("Signal expiry", decision?.expiresAt ? new Date(decision.expiresAt).toLocaleTimeString() : "No signal")}{stat("Execution", decision?.executionEligible ? "Broker approved" : decision?.marketEligible ? "Market eligible · broker checks pending" : "Blocked / awaiting evidence")}
+      {stat("Planned risk · ZAR", decision?.plannedRiskZar == null ? "Pending broker checks" : `R${decision.plannedRiskZar.toFixed(2)}`)}{stat("Risk budget inclusive of costs", prefs.currency === "ZAR" && prefs.lossCap ? `R${Math.min(100, Number(prefs.maxLoss) || 100)}` : "R100")}{stat("Signal expiry", decision?.expiresAt ? new Date(decision.expiresAt).toLocaleTimeString() : "No signal")}{stat("Execution", decision?.executionEligible ? "Broker approved" : decision?.marketEligible ? "Market eligible · broker checks pending" : "Blocked / awaiting evidence")}
     </dl>
     <div className="mt-4 text-xs"><h3 className="font-semibold">Decision reasons</h3><ul className="mt-2 space-y-1 text-muted-foreground">{(decision ? decision.reasons.length ? decision.reasons : decision.evidence.slice(0, 8) : ["No real closed-candle scan recorded yet."]).map((reason) => <li key={reason}>{reason}</li>)}</ul></div>
     {decision?.unavailable.map((reason) => <p key={reason} className="mt-2 text-xs text-muted-foreground">{reason}</p>)}
+    <label className="mt-4 flex max-w-xs items-center gap-3 text-xs">Planned risk budget (ZAR)<Input type="number" aria-label="Planned risk budget in ZAR" min={1} max={100} step={1} className="w-24 font-mono" value={prefs.currency === "ZAR" ? prefs.maxLoss : "100"} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value) && value > 0 && value <= 100) smallAccount.set({ maxLoss: String(value), currency: "ZAR", lossCap: true }); }} /></label>
     <div className="mt-5 flex flex-wrap gap-2">
       {adminControls && <><Button variant="outline" size="sm" disabled={busy} onClick={() => changeLock(true)}><Ban className="size-4" />Stop new trades</Button><Button variant="outline" size="sm" disabled={busy || locked !== true} onClick={() => changeLock(false)}><ShieldCheck className="size-4" />Release entry lock</Button></>}
       <Button variant="outline" size="sm" disabled={!account || busy} onClick={refreshPositions}><RefreshCw className="size-4" />Read broker positions</Button>

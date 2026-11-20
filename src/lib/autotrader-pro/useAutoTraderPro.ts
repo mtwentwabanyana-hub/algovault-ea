@@ -24,6 +24,7 @@ import type { Series } from "./indicators";
 import type { Candle, Interval, Signal, StrategyId } from "./types";
 import { buildOmegaDecision, type OmegaDecision } from "./omega";
 import { recordOmegaDecision } from "./omega-state";
+import { smallAccount } from "@/lib/small-account-prefs";
 
 export interface SymbolScan {
   /** Exactly as the user typed it; sent to the broker unchanged. */
@@ -100,7 +101,9 @@ export function useAutoTraderPro(running: boolean) {
     o: { symbol: string; side: Signal["side"]; lot: number; slDist: number; tpDist: number; digits: number; count: number; sl: number; tp: number; expiresAt: number; signalId: string },
   ): Promise<{ filled: number; error?: string }> => {
     try {
-      const res = await execFn({ data: { platform: acct.platform, login: acct.login, password: acct.password, server: acct.server, ...o, comment: "AlgoVault Pro" } });
+      const prefs = smallAccount.get();
+      const riskBudgetZar = prefs.currency === "ZAR" && prefs.lossCap ? Math.min(100, Number(prefs.maxLoss) || 100) : 100;
+      const res = await execFn({ data: { platform: acct.platform, login: acct.login, password: acct.password, server: acct.server, ...o, riskBudgetZar, comment: "AlgoVault Pro" } });
       const results = (res?.results ?? []) as Array<{ ok: boolean; error?: string }>;
       const filled = results.filter((r) => r.ok).length;
       const failed = results.find((r) => !r.ok)?.error;

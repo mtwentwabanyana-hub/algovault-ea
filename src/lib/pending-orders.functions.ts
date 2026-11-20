@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { mtConnect, mtOpenedOrders, mtPendingCancel, mtPendingSend, mtSymbolInfo, type Platform } from "@/lib/mtapi-online.server";
+import { mtConnect, mtDisconnect, mtOpenedOrders, mtPendingCancel, mtPendingSend, mtSymbolInfo, type Platform } from "@/lib/mtapi-online.server";
 import { specFor, validateOrder, roundToTick, type InstrumentSpec } from "@/lib/autotrader-pro/order-planner";
 import { omegaPreflight } from "./omega-execution.server";
 import { reserveOmegaOrder, approveOmegaReservation, settleOmegaOrder } from "./omega-ledger.server";
@@ -27,6 +27,7 @@ export const placePendingOrder = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const c = await mtConnect(data.platform, data.login, data.password, data.server);
     if (!c.ok) return { ok: false as const, status: "rejected" as const, error: `Broker connection failed: ${c.error}` };
+    try {
     const info = await mtSymbolInfo(data.platform, c.token, data.symbol);
     if (!info.quote || !(info.quote.bid > 0)) return { ok: false as const, status: "rejected" as const, error: `No live broker quote: ${info.quoteError ?? "empty"}` };
     const spec = specFor(data.symbol, clean(info.spec));
@@ -44,7 +45,15 @@ export const placePendingOrder = createServerFn({ method: "POST" })
     const r = await mtPendingSend(data.platform, { id: c.token, symbol: data.symbol, type: data.type, price: approval.entry, lots: approval.risk.lot, stoploss: approval.sl, takeprofit: approval.tp, expiration: Math.min(data.expiresAt, approval.signal.expiresAt ?? data.expiresAt) });
     await settleOmegaOrder(reservation.id, r.ok ? "confirmed" : /timed out|Network/i.test(r.error) ? "unconfirmed" : "rejected", r.ok ? [r.ticket] : [], r.ok ? undefined : r.error);
     if (!r.ok) return { ok: false as const, status: "rejected" as const, error: `Broker rejected: ${r.error}`, quote: info.quote };
-    return { ok: true as const, status: "pending" as const, ticket: r.ticket, entry, sl, tp, quote: info.quote, specSource: spec.source };
+    const book = await mtOpenedOrders(data.platform, c.token);
+    const placed = book.ok ? book.orders.find((p) => p.ticket === String(r.ticket)) : undefined;
+    if (!placed || Math.abs(placed.sl - approval.sl) > approval.spec.tick || Math.abs(placed.tp - approval.tp) > approval.spec.tick) {
+      await mtPendingCancel(data.platform, c.token, String(r.ticket));
+      await settleOmegaOrder(reservation.id, "unconfirmed", [r.ticket], "Pending protection unverified; cancellation requested");
+      return { ok: false as const, status: "rejected" as const, error: "Pending protection unverified; cancellation requested — broker reconciliation required" };
+    }
+    return { ok: true as const, status: "pending" as const, ticket: r.ticket, entry: approval.entry, sl: approval.sl, tp: approval.tp, quote: info.quote, specSource: spec.source };
+    } finally { await mtDisconnect(data.platform, c.token); }
   });
 
 export const cancelPendingOrder = createServerFn({ method: "POST" })
