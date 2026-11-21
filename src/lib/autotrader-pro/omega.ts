@@ -67,7 +67,12 @@ export function buildOmegaDecision(instrument: string, frames: OmegaFrame[], now
   const change = f15?.result.change;
   const stability = change ? Math.min(100, Math.round(((change.changedAgo ?? 10) / 10) * 100)) : 0;
   const regimeConfidence = change ? (change.pending ? 45 : change.raw === change.regime ? 75 : 50) : 0;
-  if (change?.pending) reasons.push(`Regime transition not stable: ${change.regime} → ${change.pending.regime}`);
+  if (change?.pending) {
+    const pendingDirection = change.pending.regime.includes("bull") ? "bullish" : change.pending.regime.includes("bear") ? "bearish" : "neutral";
+    const currentDirection = change.regime.includes("bull") ? "bullish" : change.regime.includes("bear") ? "bearish" : "neutral";
+    if (pendingDirection === "neutral" || pendingDirection !== currentDirection) reasons.push(`Regime transition not stable: ${change.regime} → ${change.pending.regime}`);
+    else evidence.push(`Same-direction regime adjustment: ${change.regime} → ${change.pending.regime}; confirmed setups still checked individually`);
+  }
   const all = usable.flatMap((f) => f.result.candidates).filter((s) => fitsSymbol(instrument, s) && s.stage === "confirmed" && s.confidence >= threshold && now < s.expiresAt && s.missing.length === 0);
   // M5 validates setups first. A M15/M1 setup still needs M5 directional support and a closed M1 trigger.
   const rank = (s: Signal) => s.confidence + (s.interval === "5m" ? 8 : s.interval === "15m" ? 4 : 0);
@@ -75,9 +80,9 @@ export function buildOmegaDecision(instrument: string, frames: OmegaFrame[], now
     const macro = smcs.get("15m"), setup = smcs.get("5m");
     return !!macro && !!setup && countertrendAllowed(s, macro, setup);
   }).sort((a, b) => rank(b) - rank(a));
-  const sig = candidates[0];
-  if (!sig) reasons.push("No confirmed, regime-compatible strategy setup; direction scores alone never authorize a trade");
-  if (sig) {
+  // Evaluate each ranked setup: a rejected top setup must not hide a valid lower-ranked one.
+  const evaluate = (sig: Signal) => {
+    const reasons: string[] = [], evidence: string[] = [];
     const quality = momentumQuality(sig.side, usable.map((f) => readMomentum(f.series, f.i, f.interval)));
     if (quality.grade === "C") reasons.push("Weak momentum quality C — no entry");
     evidence.push(`Session: ${session.name}`, `Momentum quality ${quality.grade}: ${quality.notes.join("; ")}`);
@@ -105,7 +110,13 @@ export function buildOmegaDecision(instrument: string, frames: OmegaFrame[], now
     if (!(sig.side === "BUY" ? sig.stopLoss < sig.entry && sig.takeProfit > sig.entry : sig.stopLoss > sig.entry && sig.takeProfit < sig.entry)) reasons.push("Invalid protective stop or target");
     if (!Number.isFinite(sig.rr) || sig.rr < 1) reasons.push("Insufficient reward-to-risk before execution costs");
     evidence.push(...sig.confirmations, ...scores.why[sig.side === "BUY" ? "buy" : "sell"].slice(0, 5));
-  }
+    return { sig, reasons, evidence };
+  };
+  const checked = candidates.map(evaluate);
+  const selected = checked.find((candidate) => candidate.reasons.length === 0) ?? checked[0];
+  const sig = selected?.sig;
+  if (!selected) reasons.push("No confirmed, regime-compatible strategy setup; direction scores alone never authorize a trade");
+  else { reasons.push(...selected.reasons); evidence.push(...selected.evidence); }
   if (frames.some((f) => !f.series.hasVolume)) unavailable.push("Volume unavailable on one or more charts");
   unavailable.push("Broker quote, verified specifications, margin, costs and account exposure require server execution checks");
   const eligible = reasons.length === 0 && !!sig;
