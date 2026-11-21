@@ -1,4 +1,5 @@
 # Omega Intelligence upgrade
+- [x] Replace visible WAIT signals with quality-rated BUY/SELL analysis in both traders; entry protection retained. Real BTCUSD scan showed SELL / Quality C without orders; desktop/mobile checked, 198 tests pass. Missing/stale data stays unavailable rather than invented.
 - [x] Correct persistent WAIT: evaluate alternative confirmed setups and avoid blocking same-direction regime adjustments; safety gates preserved and regression tests pass. Broker execution stays unverified.
 - [x] Audit existing Pro/app engines, strategy evidence, data and broker paths.
 - [x] Integrate shared explainable market approval and remove forced-direction fallback from both traders.

@@ -66,6 +66,8 @@ export function directionScores(frames: DirectionFrame[]): DirectionScores {
   const l15 = lean["15m"] ?? 0, l5 = lean["5m"] ?? 0;
   if (l15 * l5 < 0) why.noTrade.push("15m and 5m disagree");
   const noTrade = Math.max(0, Math.min(100, Math.round(100 - gap + why.noTrade.length * 5)));
-  const side: Side = bull > bear ? "BUY" : bear > bull ? "SELL" : (frames.find((f) => f.interval === "1m")?.series.candles.at(-1)?.c ?? 0) >= (frames.find((f) => f.interval === "1m")?.series.candles.at(-1)?.o ?? 0) ? "BUY" : "SELL";
+  const timing = frames.find((f) => f.interval === "1m");
+  const closed = timing?.series.candles[timing.i];
+  const side: Side = bull > bear ? "BUY" : bear > bull ? "SELL" : (closed?.c ?? 0) >= (closed?.o ?? 0) ? "BUY" : "SELL";
   return { buy, sell, noTrade, side, why, text: `Scores BUY ${buy} · SELL ${sell} · NO-TRADE ${noTrade}` };
 }

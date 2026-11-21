@@ -201,7 +201,9 @@ export function MarketPanel({ scan, now, onExecute }: { scan?: SymbolScan; now: 
       <Panel title="Signal" right={<span className="text-[10px] text-muted-foreground">Score = setup quality, not a win probability</span>}>
         <p className="mb-3 text-sm">{r.summary}</p>
         {r.conflict && <p className="mb-3 rounded-lg bg-secondary px-3 py-2 text-xs">{r.conflict}</p>}
-        {best ? <SignalDetail s={best} now={now} primary /> : (
+        {best ? <SignalDetail s={best} now={now} primary /> : scan.omega?.analysis ? (
+          <div className="border-y border-border py-3 text-sm"><div className="flex flex-wrap items-center gap-3"><span className={`font-bold ${sideTone(scan.omega.analysis.side)}`}>{scan.omega.analysis.side}</span><span>Quality {scan.omega.analysis.grade}</span><span className="text-xs text-muted-foreground">{scan.omega.analysis.strategy}</span></div><p className="mt-2 text-xs text-muted-foreground">{scan.omega.analysis.reason}</p></div>
+        ) : (
           <div className="rounded-xl border border-dashed border-border p-3 text-sm">
             <div className="flex items-center gap-2 font-semibold"><Radar className="size-4 text-primary" />No confirmed entry yet — what is holding it back:</div>
             <ul className="mt-2 space-y-1 text-xs text-muted-foreground">

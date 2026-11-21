@@ -6,7 +6,7 @@ import { readSmc, type SmcRead } from "./smc";
 import { BOOK } from "./strategy-book";
 import { parentStrategyId } from "./strategy-genome";
 import { fitsSymbol } from "./symbol-fit";
-import { readMomentum, momentumQuality } from "./momentum";
+import { readMomentum, momentumQuality, type QualityGrade } from "./momentum";
 import { marketSession } from "../market-session";
 import type { Series } from "./indicators";
 import type { Interval, Signal, Side } from "./types";
@@ -22,6 +22,7 @@ export interface OmegaDecision {
   entryZone: [number, number] | null; stopLoss: number | null; takeProfit: number | null;
   plannedRiskZar: number | null; rewardRisk: number | null; expiresAt: number | null;
   marketEligible: boolean; executionEligible: boolean;
+  analysis?: { side: Side; grade: QualityGrade; confidence: number; strategy: string; reason: string };
   reasons: string[]; evidence: string[]; unavailable: string[]; signal?: Signal;
 }
 
@@ -120,16 +121,30 @@ export function buildOmegaDecision(instrument: string, frames: OmegaFrame[], now
   if (frames.some((f) => !f.series.hasVolume)) unavailable.push("Volume unavailable on one or more charts");
   unavailable.push("Broker quote, verified specifications, margin, costs and account exposure require server execution checks");
   const eligible = reasons.length === 0 && !!sig;
+  const fresh = (["1m", "5m", "15m"] as const).every((interval) => {
+    const frame = usable.find((f) => f.interval === interval), candle = frame?.series.candles[frame.i];
+    return !!frame && !!candle && Number.isFinite(candle.c) && candle.c > 0 && candle.t + INTERVAL_MS[interval] <= now && now - (candle.t + INTERVAL_MS[interval]) <= INTERVAL_MS[interval] * 2;
+  });
+  const side = eligible && sig ? sig.side : scores.side;
+  const setup = usable.flatMap((f) => [...f.result.candidates, ...f.result.early].filter((s) => f.result.active.includes(s.strategy))).filter((s) => s.side === side && fitsSymbol(instrument, s) && now < s.expiresAt).sort((a, b) => b.confidence - a.confidence)[0];
+  const quality = momentumQuality(side, usable.map((f) => readMomentum(f.series, f.i, f.interval)));
+  const analysis = fresh ? {
+    side, grade: !setup || Math.abs(scores.buy - scores.sell) < 15 ? "C" as const : quality.grade,
+    confidence: setup ? setup.confidence : Math.min(49, side === "BUY" ? scores.buy : scores.sell),
+    strategy: setup?.strategyName ?? "Directional evidence only",
+    reason: `${regime} · ${(side === "BUY" ? scores.why.buy : scores.why.sell).slice(0, 4).join("; ") || "Balanced evidence; closed-candle tie-break, low quality"}${eligible ? " · Confirmed entry setup" : ` · Analysis only; entry protection: ${reasons.join("; ")}`}`,
+  } : undefined;
   return {
     instrument, timestamp: now, currentPrice: f1?.series.candles[f1.i]?.c ?? null,
     m15Bias: smcs.get("15m")?.bias ?? "unknown", m5Confirmation: smcs.get("5m")?.bias ?? "unknown",
     m1Execution: eligible ? "Closed trigger confirmed" : "Waiting for valid closed trigger",
-    regime, regimeConfidence, regimeStability: stability, scores, direction: eligible && sig ? sig.side : "NO TRADE",
+    regime, regimeConfidence, regimeStability: stability, scores, direction: analysis?.side ?? "NO TRADE",
     applicableStrategies: [...new Set(usable.flatMap((f) => f.result.active))],
     strategyAgreement: sig ? new Set(all.filter((s) => s.side === sig.side).map((s) => s.strategy)).size : 0,
     entryZone: sig?.entryZone ?? null, stopLoss: sig?.stopLoss ?? null, takeProfit: sig?.takeProfit ?? null,
     plannedRiskZar: null, rewardRisk: sig?.rr ?? null, expiresAt: sig?.expiresAt ?? null,
     marketEligible: eligible, executionEligible: false, reasons, evidence, unavailable,
+    ...(analysis ? { analysis } : {}),
     ...(eligible && sig ? { signal: sig } : {}),
   };
 }
