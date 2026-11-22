@@ -12,7 +12,6 @@ import { scanProSignal, type CandlesFn } from "@/lib/autotrader-pro/pro-signal";
 import { capLoss } from "@/lib/autotrader-pro/loss-cap";
 import { smallAccount } from "@/lib/small-account-prefs";
 import { loadRobotProState } from "@/lib/autotrader-pro/shared-config-client";
-import { recordOmegaDecision } from "@/lib/autotrader-pro/omega-state";
 
 interface Opts {
   eaId?: string | null; eaName?: string | null;
@@ -80,7 +79,6 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
             continue;
           }
           const sig = await scanProSignal(s.symbol, candles, Date.now(), await loadRobotProState(), (symbol) => gemini({ data: { symbol } }));
-          if (sig.ok && sig.omega) recordOmegaDecision(sig.omega);
           if (!canExecute()) return;
           if (!sig.ok) { tradeLog.error(`>> ${s.symbol}: market data unavailable (${sig.error.slice(0, 120)}) — retrying`); continue; }
           if (sig.side === "WAIT") {
@@ -134,12 +132,10 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
               const res = (await exec({ data: {
                 platform: String(s.platform).toUpperCase() === "MT5" ? "mt5" : "mt4",
                 login, password, server, symbol: s.symbol, side, lot,
-                sl, tp: shownTp, expiresAt: sig.expiresAt, signalId: sig.id,
-                riskBudgetZar: sa.currency === "ZAR" && sa.lossCap ? Math.min(100, Number(sa.maxLoss) || 100) : 100,
                 slDist: round(slDist) || slDist, tpDist: round(g.tpDist) || g.tpDist, digits,
                 comment: `${eaName ?? "AlgoVault"}~AlgoVault`, count: g.count,
               } })) as { ok?: boolean; error?: string; results?: Array<{ ok: boolean }> };
-              done += (res.results ?? []).filter((x) => x.ok).length;
+              done += (res.results ?? []).filter((x) => x.ok).length || (res?.ok ? g.count : 0);
               okAny ||= !!res?.ok;
               err = res?.error ?? (res?.ok ? err : "Rejected by broker");
             }

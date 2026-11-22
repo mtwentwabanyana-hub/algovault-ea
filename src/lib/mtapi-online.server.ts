@@ -344,7 +344,7 @@ export async function mtAccountSummary(platform: Platform | string, id: string) 
   const r = await req(p, "/AccountSummary", { id }, 20000);
   const err = apiError(r);
   if (err) return { ok: false as const, error: err };
-  const b = (r.body ?? {}) as { balance?: number; equity?: number; currency?: string; leverage?: number; profit?: number; freeMargin?: number };
+  const b = (r.body ?? {}) as { balance?: number; equity?: number; currency?: string; leverage?: number; profit?: number };
   return { ok: true as const, info: b };
 }
 
@@ -369,7 +369,6 @@ export async function mtOrderSend(platform: Platform | string, p: {
   if (err) return { ok: false as const, error: err, raw: r.body };
   const b = (r.body ?? {}) as { ticket?: number | string; order?: number | string };
   const ticket = b.ticket ?? b.order ?? (typeof r.body === "string" ? r.body.replace(/"/g, "").trim() : null);
-  if (!ticket || !/^\d+$/.test(String(ticket))) return { ok: false as const, error: "Broker did not confirm a numeric order ticket", raw: r.body };
   return { ok: true as const, ticket, raw: r.body };
 }
 
@@ -477,22 +476,17 @@ export async function mtSymbolInfo(platform: Platform | string, id: string, symb
   const qe = apiError(q);
   const qb = (q.body ?? {}) as Record<string, unknown>;
   const sb = (s.body ?? {}) as Record<string, Record<string, unknown> | undefined>;
-  const flat = { ...sb, ...(sb.symbolInfo ?? {}), ...(sb.symbol ?? {}), ...(sb.symbolGroup ?? {}) } as Record<string, unknown>;
+  const flat = { ...(sb.symbolInfo ?? {}), ...(sb.symbol ?? {}), ...(sb.symbolGroup ?? {}) } as Record<string, unknown>;
   const num = (...keys: string[]) => { for (const k of keys) { const v = Number(flat[k]); if (Number.isFinite(v) && v > 0) return v; } return undefined; };
-  const nonNegative = (...keys: string[]) => { for (const k of keys) { const raw = flat[k]; if (raw == null || raw === "") continue; const v = Number(raw); if (Number.isFinite(v) && v >= 0) return v; } return undefined; };
   const digits = num("digits", "Digits");
   return {
     quote: qe ? null : { bid: Number(qb.bid ?? qb.Bid), ask: Number(qb.ask ?? qb.Ask), at: Date.now() },
     quoteError: qe ?? undefined,
     spec: {
       tick: num("tickSize", "TickSize", "point", "Point", "points") ?? (digits ? 10 ** -digits : undefined),
-      digits: nonNegative("digits", "Digits"), minStopTicks: nonNegative("stopsLevel", "StopsLevel", "stopLevel", "StopLevel"), freezeTicks: nonNegative("freezeLevel", "FreezeLevel"),
+      digits, minStopTicks: num("stopsLevel", "StopsLevel", "stopLevel", "StopLevel"), freezeTicks: num("freezeLevel", "FreezeLevel"),
       contract: num("contractSize", "ContractSize", "lotSize"), lotStep: num("lotStep", "LotStep", "volumeStep", "VolumeStep"),
       minLot: num("minLot", "MinLot", "volumeMin", "MinVolume"), maxLot: num("maxLot", "MaxLot", "volumeMax", "MaxVolume"),
-      tickValue: num("tickValueLoss", "TickValueLoss", "tickValue", "TickValue"),
-      tickValueCurrency: typeof flat.tickValueCurrency === "string" ? flat.tickValueCurrency : typeof flat.TickValueCurrency === "string" ? flat.TickValueCurrency : undefined,
-      commissionPerLot: nonNegative("commissionPerLot", "CommissionPerLot"),
-      marginPerLot: nonNegative("marginPerLot", "MarginPerLot", "marginInitial", "MarginInitial"),
     },
   };
 }

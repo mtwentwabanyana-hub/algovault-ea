@@ -1,11 +1,3 @@
-# Omega Intelligence upgrade
-- [x] Audit existing Pro/app engines, strategy evidence, data and broker paths.
-- [x] Integrate shared explainable market approval and remove forced-direction fallback from both traders.
-- [ ] Enforce broker-verified planned-risk firewall, default R100 inclusive of costs, strictly below R120.
-- [x] Add Omega command-center decision and truthful strategy evidence reporting without replacing existing tools.
-- [ ] Validate shared logic, regressions and application rendering.
-- [ ] Demo execution, broker-history reconciliation and unattended advanced management — user chose to keep execution unverified; requires demo account, verified provider capabilities and observed outcomes before promotion.
-
 # Migration into this project (from algovault-ea-bea0eb83-main_2.zip, Nov 20 2026)
 - [x] Code, database structure, sign-in settings and file storage moved; checks pass (463 + 2); mentor sign-up and Mentor ID verified (test account removed).
 - [ ] Re-upload the latest Android file on /upload-app — the live copy sits in the old project's storage.

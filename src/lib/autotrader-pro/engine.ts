@@ -5,7 +5,6 @@ import { targetPlan, turningPoints } from "./targets";
 import { bandTarget, MAX_TARGET_RR, MIN_TARGET_RR } from "./target-band";
 import { candleCheck, readCandles } from "./candles";
 import { SCAN_BOOK } from "./strategy-policy";
-import { parentStrategyId } from "./strategy-genome";
 import { STRATEGIES, type Params, type StrategyContext, type StrategyDef } from "./strategies";
 import type { MtfMode } from "./mtf";
 import { TREND_FOLLOWERS, type Adaptation, type ChangeRead } from "./market-change";
@@ -133,7 +132,7 @@ export function runEngine(s: Series, i: number, input: EngineInput): ScanResult 
   const candleRead = readCandles(s, i);
   // Top-down book order (context → breakout → continuation → reversal); stable sorting keeps that order on equal scores.
   for (const def of SCAN_BOOK) {
-    if (settings.enabled[def.id] === false || settings.enabled[parentStrategyId(def.id)] === false) { inactive.push({ id: def.id, why: "Switched off in settings" }); continue; }
+    if (settings.enabled[def.id] === false) { inactive.push({ id: def.id, why: "Switched off in settings" }); continue; }
     if (def.frames && !def.frames.includes(input.interval)) { inactive.push({ id: def.id, why: `Runs on ${def.frames.join("/")} only` }); continue; }
     const p = perf[def.id];
     const under = settings.disableUnderperformers && p && p.trades >= MIN_PERF_TRADES && p.underperforming;

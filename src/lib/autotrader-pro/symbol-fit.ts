@@ -31,7 +31,7 @@ export const SYMBOL_PROFILES: Record<MarketClass, SymbolProfile> = {
   forex: { label: "Forex", avoid: [], confirmedOnly: false, why: "" },
 };
 
-const family = (id: string) => (id.split(":omega:")[0] ?? id).replace(/\d+$/, "");
+const family = (id: string) => id.replace(/\d+$/, "");
 
 /** Pure: true when the strategy suits the symbol (and is confirmed when the symbol needs that). */
 export function fitsSymbol(symbol: string, sig: Pick<Signal, "strategy" | "stage">): boolean {

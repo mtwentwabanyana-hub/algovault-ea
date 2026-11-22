@@ -407,48 +407,6 @@ export type Database = {
         }
         Relationships: []
       }
-      omega_order_ledger: {
-        Row: {
-          account_hash: string
-          created_at: string
-          error: string | null
-          id: string
-          instrument: string
-          planned_risk_zar: number
-          side: string
-          signal_key: string
-          status: string
-          tickets: Json
-          updated_at: string
-        }
-        Insert: {
-          account_hash: string
-          created_at?: string
-          error?: string | null
-          id?: string
-          instrument: string
-          planned_risk_zar?: number
-          side: string
-          signal_key: string
-          status?: string
-          tickets?: Json
-          updated_at?: string
-        }
-        Update: {
-          account_hash?: string
-          created_at?: string
-          error?: string | null
-          id?: string
-          instrument?: string
-          planned_risk_zar?: number
-          side?: string
-          signal_key?: string
-          status?: string
-          tickets?: Json
-          updated_at?: string
-        }
-        Relationships: []
-      }
       payments: {
         Row: {
           amount: number

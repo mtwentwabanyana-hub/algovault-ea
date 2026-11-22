@@ -11,10 +11,6 @@ import {
   type Platform,
 } from "@/lib/mtapi-online.server";
 import { closeVerified, freshSession } from "@/lib/guard-core.server";
-import { omegaPreflight } from "@/lib/omega-execution.server";
-import { reserveOmegaOrder, approveOmegaReservation, settleOmegaOrder } from "@/lib/omega-ledger.server";
-import { omegaProtectionAllows } from "@/lib/autotrader-pro/omega-protection";
-import { omegaRisk } from "@/lib/autotrader-pro/omega-risk";
 
 /**
  * Broker integration via mtapi.io (MT4 + MT5).
@@ -61,15 +57,12 @@ const TradeIn = z.object({
   lot: z.number().positive(),
   sl: z.number().nullable().optional(),
   tp: z.number().nullable().optional(),
-  /** Legacy distance fields retained for callers; absolute Omega SL/TP are sent with the initial order. */
+  /** Distances from the broker's own fill price; when set, stops are attached after the fill. */
   slDist: z.number().positive().optional(),
   tpDist: z.number().positive().optional(),
   digits: z.number().int().min(0).max(8).optional(),
   comment: z.string().max(64).optional(),
   count: z.number().int().min(1).max(20).optional(),
-  expiresAt: z.number().int().positive().optional(),
-  signalId: z.string().max(200).optional(),
-  riskBudgetZar: z.number().positive().max(100).optional(),
 });
 
 export const executeTrade = createServerFn({ method: "POST" })
@@ -77,44 +70,52 @@ export const executeTrade = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const c = await mtConnect(data.platform, data.login, data.password, data.server);
     if (!c.ok) return { ok: false as const, error: c.error, ticket: null, results: [] as Array<{ ok: boolean; ticket?: number | string | null; error?: string }> };
-    try {
-    const reservation = await reserveOmegaOrder(data, data.signalId ?? `${data.symbol}:${data.side}:${Math.floor(Date.now() / 60000)}`, data.symbol, data.side);
-    if (!reservation.ok) return { ok: false, error: reservation.error, ticket: null, results: [] };
-    const approval = await omegaPreflight(data.platform, c.token, data).catch(() => ({ ok: false as const, error: "Omega preflight unavailable — not sent" }));
-    if (!approval.ok) { await settleOmegaOrder(reservation.id, "rejected", [], approval.error); return { ok: false, error: approval.error, ticket: null, results: [] }; }
-    const daily = await approveOmegaReservation(reservation.id, reservation.accountHash, approval.signal.id, approval.risk.plannedRiskZar);
-    if (!daily.ok) { await settleOmegaOrder(reservation.id, "rejected", [], daily.error); return { ok: false, error: daily.error, ticket: null, results: [] }; }
-    const results: Array<{ ok: boolean; ticket?: number | string | null; error?: string }> = [];
-    // Serial orders plus broker readback; never open naked and widen protection after rejection.
-    for (let k = 0; k < approval.risk.count; k++) {
-      if (Date.now() >= (approval.signal.expiresAt ?? 0)) { results.push({ ok: false, error: "Signal expired during execution" }); break; }
-      const r = await mtOrderSend(data.platform, { id: c.token, symbol: data.symbol, side: data.side, lots: approval.risk.lot, stoploss: approval.sl, takeprofit: approval.tp, comment: data.comment ?? "AlgoVault Omega" });
-      if (!r.ok || !r.ticket) { results.push({ ok: false, error: r.ok ? "No confirmed ticket" : r.error }); break; }
-      const book = await mtOpenedOrders(data.platform, c.token);
-      const position = book.ok ? book.orders.find((p) => p.ticket === String(r.ticket)) : undefined;
-      const fillRisk = position ? omegaRisk({ side: data.side, entry: position.openPrice, stop: position.sl, target: position.tp, lot: position.lots, count: approval.risk.count, spread: approval.riskSpec.tickSize * approval.riskSpec.slippageTicks, budget: data.riskBudgetZar ?? 100, spec: approval.riskSpec }) : null;
-      const protectedFill = position && position.sl > 0 && position.tp > 0 && Math.abs(position.sl - approval.sl) <= approval.spec.tick && Math.abs(position.tp - approval.tp) <= approval.spec.tick && fillRisk?.ok && fillRisk.lot >= position.lots;
-      if (!protectedFill) {
-        // An unexpectedly unprotected fill is an emergency, never a successful protected trade.
-        const closed = await closeVerified(data.platform, c.token, new Set([String(r.ticket)]), [String(r.ticket)]);
-        results.push({ ok: false, ticket: r.ticket, error: `Protection could not be verified; emergency closure ${closed.every((x) => x.closed) ? "confirmed" : "UNCONFIRMED — check broker immediately"}` });
-        break;
+    const n = data.count ?? 1;
+    const relative = !!(data.slDist && data.tpDist);
+    const send = async () => {
+      const r = await mtOrderSend(data.platform, {
+        id: c.token,
+        symbol: data.symbol,
+        side: data.side,
+        lots: data.lot,
+        stoploss: relative ? 0 : data.sl ?? 0,
+        takeprofit: relative ? 0 : data.tp ?? 0,
+        comment: data.comment ?? "AlgoVault",
+      });
+      if (!r.ok || !relative || r.ticket == null) return r;
+      // Attach SL/TP from the broker's real fill price so they are always on the valid side.
+      const b = (r.raw ?? {}) as Record<string, unknown>;
+      const fill = Number(b.openPrice ?? b.OpenPrice ?? b.price ?? b.Price ?? 0);
+      if (!Number.isFinite(fill) || fill <= 0) return { ...r, error: "filled without stops (no fill price)" };
+      const d = data.digits ?? (Number(b.digits) || 5);
+      const rnd = (x: number) => +x.toFixed(d);
+      const buy = data.side === "BUY";
+      const sl = rnd(buy ? fill - data.slDist! : fill + data.slDist!);
+      const tp = rnd(buy ? fill + data.tpDist! : fill - data.tpDist!);
+      let m = await mtOrderModify(data.platform, { id: c.token, ticket: r.ticket, stoploss: sl, takeprofit: tp });
+      if (!m.ok) {
+        // Retry once with 50% wider distances in case the broker's stop level is larger.
+        m = await mtOrderModify(data.platform, {
+          id: c.token, ticket: r.ticket,
+          stoploss: rnd(buy ? fill - data.slDist! * 1.5 : fill + data.slDist! * 1.5),
+          takeprofit: rnd(buy ? fill + data.tpDist! * 1.5 : fill - data.tpDist! * 1.5),
+        });
       }
-      results.push({ ok: true, ticket: r.ticket });
-    }
+      return m.ok ? r : { ...r, error: `filled, but stops rejected: ${m.error}` };
+    };
+    const responses = await Promise.all(Array.from({ length: n }, send));
+    await mtDisconnect(data.platform, c.token);
+    const results = responses.map((r) =>
+      r.ok ? { ok: true, ticket: r.ticket ?? null, warning: (r as { error?: string }).error } : { ok: false, error: r.error },
+    );
     const anyOk = results.some((r) => r.ok);
-    const tickets = results.flatMap((r) => r.ticket ? [r.ticket] : []);
-    await settleOmegaOrder(reservation.id, results.some((r) => !r.ok && (r.ticket || /network|timed out|no confirmed ticket/i.test(r.error ?? ""))) ? "unconfirmed" : anyOk ? "confirmed" : "rejected", tickets, results.find((r) => !r.ok)?.error);
     const first = results[0];
     return {
       ok: anyOk,
       ticket: first && first.ok ? (first as { ticket?: number | string | null }).ticket ?? null : null,
-      error: results.find((r) => !r.ok)?.error,
-      plannedRiskZar: approval.risk.plannedRiskZar,
-      lots: approval.risk.lot,
+      error: anyOk ? (first as { warning?: string })?.warning : (first as { error?: string })?.error,
       results,
     };
-    } finally { await mtDisconnect(data.platform, c.token); }
   });
 
 const ModifyIn = z.object({
@@ -130,14 +131,8 @@ export const modifyTrade = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const c = await mtConnect(data.platform, data.login, data.password, data.server);
     if (!c.ok) return { ok: false as const, error: c.error };
-    const book = await mtOpenedOrders(data.platform, c.token);
-    const position = book.ok ? book.orders.find((p) => p.ticket === String(data.ticket)) : undefined;
-    if (!position || !(position.sl > 0 && position.tp > 0)) return { ok: false as const, error: "Protected broker position could not be verified" };
-    const buy = /buy|^0$/i.test(position.type);
-    const sl = data.sl ?? position.sl, tp = data.tp ?? position.tp;
-    if (!omegaProtectionAllows(buy ? "BUY" : "SELL", position, { sl, tp })) return { ok: false as const, error: "Cannot remove/widen protection or extend the target" };
     const r = await mtOrderModify(data.platform, {
-      id: c.token, ticket: data.ticket, stoploss: sl, takeprofit: tp,
+      id: c.token, ticket: data.ticket, stoploss: data.sl ?? 0, takeprofit: data.tp ?? 0,
     });
     await mtDisconnect(data.platform, c.token);
     return r.ok ? { ok: true as const, raw: JSON.stringify(r.raw ?? null) } : { ok: false as const, error: r.error ?? "Modify failed" };
