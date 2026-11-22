@@ -53,7 +53,7 @@ function ExecutionBox({ s, symbol, lots, onExecute }: { s?: Signal; symbol: stri
       </label>
       {!count && <p className="text-[11px] text-muted-foreground">Enter how many trades to open (1–{MAX_TRADES_PER_EXECUTION}) before executing. Live mode uses the same number.</p>}
       {!s ? (
-        <p className="text-xs text-muted-foreground">Waiting for a signal to execute…</p>
+        <p className="text-xs text-muted-foreground">No confirmed BUY/SELL entry is ready to execute.</p>
       ) : !confirm ? (
         <button type="button" disabled={busy || !count || !account} onClick={() => { setRes(null); setConfirm(true); }}
           className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-bold ${tone} disabled:opacity-50`}>

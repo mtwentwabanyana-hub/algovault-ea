@@ -16,7 +16,7 @@ import { SCAN_STRATEGIES, fmtPrice, levelPositions, loadHistory, pushHistory, sa
 type EA = ReturnType<typeof usePortalStore>["eas"][number] | null;
 type Sig = {
   symbol: string; timeframe: string; timeframeSource?: string; strategy?: string; side: string; entry: number; stopLoss: number; takeProfit: number; confidence: string;
-  noChart?: boolean; confidencePct?: number; rationale: string; trend?: string; structure?: string; riskReward?: number; patterns?: string[];
+  noChart?: boolean; confidencePct?: number; rationale: string; trend?: string; structure?: string; riskReward?: number; patterns?: string[]; analysisOnly?: boolean;
   warnings?: string[]; model?: string; confluences?: string[]; grade?: string;
 };
 const FALLBACK = ["XAUUSD", "US30", "USTECH", "DE30", "USDJPY", "EURUSD"];
@@ -64,7 +64,7 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
   }
   function done(sig: Sig) {
     setSignal(sig); setManualSymbol(sig.symbol); applyPreset(sig.symbol);
-    if (sig.side === "BUY" || sig.side === "SELL") {
+    if (!sig.analysisOnly && (sig.side === "BUY" || sig.side === "SELL")) {
       const next = pushHistory(history, { at: Date.now(), symbol: sig.symbol, side: sig.side, entry: sig.entry, stopLoss: sig.stopLoss, takeProfit: sig.takeProfit, confidence: sig.confidencePct, timeframe: tfLabel(sig.timeframe) });
       setHistory(next); saveHistory(next);
     }
@@ -110,7 +110,7 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
   }
 
   async function execute() {
-    if (!signal || (signal.side !== "BUY" && signal.side !== "SELL")) { setExec("err"); setExecMsg("No confirmed trade setup."); return; }
+    if (!signal || signal.analysisOnly || (signal.side !== "BUY" && signal.side !== "SELL")) { setExec("err"); setExecMsg("No confirmed trade setup."); return; }
     const sym = (manualSymbol || signal.symbol || "").trim();
     const side: "BUY" | "SELL" = signal.side;
     if (!sym) { setExec("err"); setExecMsg("Choose a symbol first."); return; }
@@ -138,7 +138,7 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
   const tf = tfLabel(signal?.timeframe);
   const pct = typeof signal?.confidencePct === "number" ? Math.round(signal.confidencePct) : null;
   const tone = signal?.side === "SELL" ? "is-sell" : signal?.side === "BUY" ? "is-buy" : "is-wait";
-  const lines = signal && signal.side !== "WAIT" ? levelPositions(signal) : null;
+  const lines = signal && !signal.analysisOnly && signal.side !== "WAIT" ? levelPositions(signal) : null;
   const strat = signal ? strategyName(signal) : "";
 
   return (
@@ -186,7 +186,7 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
           {chart && (
             <div className="scanx-preview">
               <img src={chart} alt="Scanned chart" />
-              <span className="scanx-side-tag">{signal.side === "SELL" ? "▼" : signal.side === "BUY" ? "▲" : "■"} {signal.noChart ? "NO TRADE" : `${signal.side} ${signal.symbol}`}</span>
+                <span className="scanx-side-tag">{signal.side === "SELL" ? "▼" : signal.side === "BUY" ? "▲" : "■"} {signal.noChart ? "NO TRADE" : `${signal.side}${signal.analysisOnly ? " ANALYSIS" : ""} ${signal.symbol}`}</span>
               <span className="scanx-conf-tag">{pct !== null ? `${pct}% · ` : ""}{tf}</span>
               {lines && <>
                 <span className="scanx-line is-sl" style={{ top: `${lines.sl}%` }}><b>SL {fmtPrice(signal.stopLoss)}</b></span>
@@ -197,7 +197,7 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
           )}
 
           <div className="scanx-brief">
-            <strong>{signal.noChart ? "NO TRADE — no chart detected" : signal.side === "WAIT" ? "NO CONFIRMED SETUP" : `${strat} entry`}</strong>
+            <strong>{signal.noChart ? "NO TRADE — no chart detected" : signal.analysisOnly ? `${signal.side} DIRECTIONAL ANALYSIS · NO CONFIRMED ENTRY` : signal.side === "WAIT" ? "NO CONFIRMED SETUP" : `${strat} entry`}</strong>
             <p>{signal.rationale}</p>
           </div>
 
@@ -206,7 +206,7 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
               <h3>{signal.noChart ? "No chart" : signal.symbol}</h3>
               <span className="scanx-side">{signal.noChart ? "NO TRADE" : signal.side}</span>
             </div>
-            {signal.side !== "WAIT" && (
+            {!signal.analysisOnly && signal.side !== "WAIT" && (
               <div className="scanx-levels">
                 <span className="is-entry"><small><Sparkles /> Entry</small><b>{fmtPrice(signal.entry)}</b></span>
                 <span className="is-sl"><small><Crosshair /> SL</small><b>{fmtPrice(signal.stopLoss)}</b></span>
@@ -241,10 +241,10 @@ export function ChartScanner({ activeEA }: { activeEA: EA }) {
             <p className="scanx-label is-center">Lot size {metaAccountId ? `· ${execPlatform} connected` : "· connect MetaTrader to execute"}</p>
             <Input value={lotSize} onChange={(e) => setLotSize(e.target.value)} inputMode="decimal" className="scanx-input" />
 
-            <button type="button" className="scanx-exec" onClick={execute} disabled={exec === "sending" || !manualSymbol.trim() || signal.side === "WAIT"}>
+            <button type="button" className="scanx-exec" onClick={execute} disabled={exec === "sending" || !manualSymbol.trim() || signal.side === "WAIT" || signal.analysisOnly}>
               {exec === "sending" ? <span><Loader2 className="animate-spin" /> Executing…</span> : <>
-                <span><Upload /> {signal.noChart ? "No trade — no chart" : signal.side === "WAIT" ? "Wait — no setup" : `Execute ${numTrades} trade${numTrades === "1" ? "" : "s"}`}</span>
-                <small>{signal.side} on {manualSymbol || signal.symbol}</small>
+                <span><Upload /> {signal.analysisOnly ? "Directional read only — not executable" : signal.noChart ? "No trade — no chart" : signal.side === "WAIT" ? "No confirmed setup" : `Execute ${numTrades} trade${numTrades === "1" ? "" : "s"}`}</span>
+                <small>{signal.side} on {manualSymbol || signal.symbol}{signal.analysisOnly && signal.grade ? ` · Quality ${signal.grade}` : ""}</small>
               </>}
             </button>
             {exec !== "idle" && <p className={`scanx-exec-msg is-${exec}`}>{execMsg}</p>}

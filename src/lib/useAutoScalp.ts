@@ -83,6 +83,16 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
           if (sig.ok && sig.omega) recordOmegaDecision(sig.omega);
           if (!canExecute()) return;
           if (!sig.ok) { tradeLog.error(`>> ${s.symbol}: market data unavailable (${sig.error.slice(0, 120)}) — retrying`); continue; }
+          if (sig.analysisOnly) {
+            const reason = `${sig.side} · Quality ${sig.grade} · ${sig.reason}`;
+            const last = waitLogged.get(s.symbol);
+            if (!last || last.reason !== reason || Date.now() - last.at >= WAIT_RELOG_MS) {
+              waitLogged.set(s.symbol, { at: Date.now(), reason });
+              tradeLog.info(`${s.symbol} · ${reason} · analysis only; no confirmed entry, no order sent`);
+              tradeLog.scanning();
+            }
+            continue;
+          }
           if (sig.side === "WAIT") {
             const last = waitLogged.get(s.symbol);
             if (!last || last.reason !== sig.reason || Date.now() - last.at >= WAIT_RELOG_MS) {
