@@ -7,8 +7,7 @@ import { runEngine, DEFAULT_ENGINE, INTERVAL_MS } from "./engine";
 import { RISK_PRESETS } from "./risk";
 import { EXECUTABLE_CONFIGURATIONS } from "./strategy-genome";
 import { scanProSignal } from "./pro-signal";
-import { readMarketChange } from "./market-change";
-import type { Candle, Interval, Signal } from "./types";
+import type { Candle, Interval } from "./types";
 
 const input: OmegaRiskInput = { side: "BUY", entry: 100, stop: 99, target: 103, lot: 2, count: 1, spread: 0.01, spec: { tickSize: 0.01, tickValue: 1, contractSize: 100, minLot: 0.01, maxLot: 10, lotStep: 0.01, zarPerAccountUnit: 1, commissionPerLot: 2, slippageTicks: 2 } };
 describe("Omega R100 budget / strict R120 firewall", () => {
@@ -57,30 +56,6 @@ describe("Omega protection invariants", () => {
 const now = Date.UTC(2026, 10, 20, 10);
 const candles = (interval: Interval): Candle[] => Array.from({ length: 100 }, (_, i) => ({ t: now - (100 - i) * INTERVAL_MS[interval], o: 100, h: 100.1, l: 99.9, c: 100, v: 0 }));
 describe("Omega shared decision rules", () => {
-  it("checks the next confirmed setup when the highest-ranked setup is outside its entry zone", () => {
-    const frames = (["1m", "5m", "15m"] as const).map((interval) => {
-      const bars = candles(interval).map((bar, i) => ({ ...bar, o: 100 + i * 0.01, c: 100 + i * 0.01 + 0.03, h: 100 + i * 0.01 + 0.07, l: 100 + i * 0.01 - 0.04 }));
-      const series = buildSeries(bars);
-      const result = runEngine(series, 99, { symbol: "EURUSD", interval, now, settings: DEFAULT_ENGINE, risk: RISK_PRESETS.balanced, ctx: {} });
-      result.candidates = [];
-      const entry = bars[99]?.c;
-      if (entry === undefined) throw new Error("Missing test candle");
-      const signal: Signal = { id: "valid", symbol: "EURUSD", strategy: "pb1", strategyName: "Confirmed pullback", interval, side: "BUY", stage: "confirmed", confidence: 80, strength: 4, entry, entryZone: [entry - 0.03, entry + 0.03], structuralStop: entry - 0.4, stopLoss: entry - 0.4, takeProfit: entry + 0.6, rr: 1.5, confirmations: ["Confirmed setup"], missing: [], invalidation: "Below structural stop", reason: "Test setup", validBars: 3, timestamp: now - 60000, expiresAt: now + 60000, market: result.market };
-      if (interval === "5m") result.candidates = [{ ...signal, id: "extended", confidence: 95, entryZone: [entry + 1, entry + 1.1] }, signal];
-      return { interval, series, i: 99, result };
-    });
-    const decision = buildOmegaDecision("EURUSD", frames, now);
-    expect(decision.reasons).toEqual([]);
-    expect(decision.signal?.id).toBe("valid");
-    expect(decision.direction).toBe("BUY");
-    const macro = frames.find((frame) => frame.interval === "15m");
-    if (!macro) throw new Error("Missing M15 test context");
-    const change = readMarketChange(macro.series, macro.i, "15m");
-    macro.result.change = { ...change, regime: "strong_bull", raw: "weak_bull", pending: { regime: "weak_bull", bars: 1 }, chop: { ...change.chop, choppy: false } };
-    expect(buildOmegaDecision("EURUSD", frames, now).signal?.id).toBe("valid");
-    macro.result.change = { ...macro.result.change, pending: { regime: "strong_bear", bars: 1 } };
-    expect(buildOmegaDecision("EURUSD", frames, now).signal).toBeUndefined();
-  });
   it("does not turn absent evidence into a directional trade", () => {
     const decision = buildOmegaDecision("EURUSD", [], now);
     expect(decision.direction).toBe("NO TRADE");

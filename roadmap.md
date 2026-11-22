@@ -1,5 +1,4 @@
 # Omega Intelligence upgrade
-- [x] Correct persistent WAIT: evaluate alternative confirmed setups and avoid blocking same-direction regime adjustments; safety gates preserved and regression tests pass. Broker execution stays unverified.
 - [x] Audit existing Pro/app engines, strategy evidence, data and broker paths.
 - [x] Integrate shared explainable market approval and remove forced-direction fallback from both traders.
 - [ ] Enforce broker-verified planned-risk firewall, default R100 inclusive of costs, strictly below R120.
