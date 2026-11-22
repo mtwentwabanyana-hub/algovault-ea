@@ -74,7 +74,7 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
             const last = waitLogged.get(s.symbol);
             if (!last || last.reason !== reason || Date.now() - last.at >= WAIT_RELOG_MS) {
               waitLogged.set(s.symbol, { at: Date.now(), reason });
-              tradeLog.info(`${s.symbol} · Entry protection: ${reason}`);
+              tradeLog.wait({ symbol: s.symbol, reason });
               tradeLog.scanning();
             }
             continue;
@@ -83,22 +83,11 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
           if (sig.ok && sig.omega) recordOmegaDecision(sig.omega);
           if (!canExecute()) return;
           if (!sig.ok) { tradeLog.error(`>> ${s.symbol}: market data unavailable (${sig.error.slice(0, 120)}) — retrying`); continue; }
-          if (sig.analysisOnly === true) {
-            const reason = `${sig.side} · Quality ${sig.grade} · ${sig.reason}`;
-            const last = waitLogged.get(s.symbol);
-            if (!last || last.reason !== reason || Date.now() - last.at >= WAIT_RELOG_MS) {
-              waitLogged.set(s.symbol, { at: Date.now(), reason });
-              tradeLog.info(`${s.symbol} · ${reason} · analysis only; no confirmed entry, no order sent`);
-              tradeLog.scanning();
-            }
-            continue;
-          }
           if (sig.side === "WAIT") {
             const last = waitLogged.get(s.symbol);
             if (!last || last.reason !== sig.reason || Date.now() - last.at >= WAIT_RELOG_MS) {
               waitLogged.set(s.symbol, { at: Date.now(), reason: sig.reason });
-              const analysis = sig.omega?.analysis;
-              tradeLog.info(analysis ? `${s.symbol} · ${analysis.side} · Quality ${analysis.grade} · ${analysis.strategy} · ${analysis.reason}` : `${s.symbol} · Scan unavailable: ${sig.reason}`);
+              tradeLog.wait({ symbol: s.symbol, reason: `AutoTrader Pro: ${sig.reason}` });
               tradeLog.scanning();
             }
             continue;
@@ -124,7 +113,7 @@ export function useAutoScalp({ eaId, eaName, login, password, server, enabled }:
               const last = waitLogged.get(s.symbol);
               if (!last || last.reason !== why || Date.now() - last.at >= WAIT_RELOG_MS) {
                 waitLogged.set(s.symbol, { at: Date.now(), reason: why });
-                tradeLog.info(`${s.symbol} · ${side} · Entry protection: ${why}`);
+                tradeLog.wait({ symbol: s.symbol, reason: why });
                 tradeLog.scanning();
               }
               continue;

@@ -6,7 +6,7 @@ import { buildSeries } from "./indicators";
 import { runEngine, DEFAULT_ENGINE, INTERVAL_MS } from "./engine";
 import { RISK_PRESETS } from "./risk";
 import { EXECUTABLE_CONFIGURATIONS } from "./strategy-genome";
-import { proToChart, scanProSignal } from "./pro-signal";
+import { scanProSignal } from "./pro-signal";
 import { readMarketChange } from "./market-change";
 import type { Candle, Interval, Signal } from "./types";
 
@@ -100,19 +100,9 @@ describe("Omega shared decision rules", () => {
     expect(decision.marketEligible).toBe(false);
     expect(decision.reasons.filter((r) => r.includes("stale"))).toHaveLength(3);
   });
-  it("the trading-app scan returns BUY/SELL analysis, not WAIT, without authorizing a flat-market entry", async () => {
+  it("the trading-app scan returns WAIT for a flat market, rather than forcing BUY/SELL", async () => {
     const out = await scanProSignal("EURUSD", async ({ data }) => ({ ok: true, candles: candles(data.interval) }), now);
-    expect(out).toMatchObject({ ok: true, side: "BUY", analysisOnly: true, grade: "C" });
-    if (!out.ok || out.side === "WAIT" || out.analysisOnly !== true) throw new Error("Expected a directional-only analysis");
-    expect(out.omega.analysis).toMatchObject({ side: "BUY", grade: "C" });
-    expect(out.omega.signal).toBeUndefined();
-    expect(out.omega.marketEligible).toBe(false);
-    const chart = proToChart("EURUSD", out);
-    expect(chart).toMatchObject({ side: "BUY", analysisOnly: true, stopLoss: 0, takeProfit: 0 });
-  });
-  it("does not fabricate BUY/SELL analysis from stale prices", () => {
-    const frames = (["1m", "5m", "15m"] as const).map((interval) => { const series = buildSeries(candles(interval)); return { interval, series, i: 99, result: runEngine(series, 99, { symbol: "EURUSD", interval, now, settings: DEFAULT_ENGINE, risk: RISK_PRESETS.balanced, ctx: {} }) }; });
-    expect(buildOmegaDecision("EURUSD", frames, now + 3600000).analysis).toBeUndefined();
+    expect(out).toMatchObject({ ok: true, side: "WAIT" });
   });
   it("implements at least 900 unique executable configurations, not only library labels", () => {
     expect(EXECUTABLE_CONFIGURATIONS.length).toBe(1100);

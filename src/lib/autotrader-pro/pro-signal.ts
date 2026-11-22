@@ -36,7 +36,7 @@ export function averageTarget(plan: TpSlPlan): { x: number; rr: number; label: s
 }
 
 export function withTpSl(sig: ProSignal, plan: TpSlPlan | undefined): ProSignal {
-  if (!sig.ok || sig.side === "WAIT" || sig.analysisOnly) return sig;
+  if (!sig.ok || sig.side === "WAIT") return sig;
   const d = sig.side === "BUY" ? 1 : -1;
   if (sig.breakout) {
     // Breakouts: the level being broken is the obstacle a liquidity plan would stop short of, so keep the
@@ -61,9 +61,8 @@ export function withTpSl(sig: ProSignal, plan: TpSlPlan | undefined): ProSignal 
 }
 
 export type ProSignal =
-  | { ok: true; side: Side; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; confirmed?: boolean; mode?: "trend" | "range" | "transition"; breakout?: boolean; grade?: QualityGrade; momentum?: string; scores?: DirectionScores; omega?: OmegaDecision; expiresAt?: number; analysisOnly?: false }
-  | { ok: true; side: Side; analysisOnly: true; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; grade: QualityGrade; scores: DirectionScores; omega: OmegaDecision }
-  | { ok: true; side: "WAIT"; analysisOnly?: false; reason: string; omega?: OmegaDecision }
+  | { ok: true; side: Side; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; confirmed?: boolean; mode?: "trend" | "range" | "transition"; breakout?: boolean; grade?: QualityGrade; momentum?: string; scores?: DirectionScores; omega?: OmegaDecision; expiresAt?: number }
+  | { ok: true; side: "WAIT"; reason: string; omega?: OmegaDecision }
   | { ok: false; error: string };
 
 const toSignal = (best: Signal, interval: Interval, early: boolean): ProSignal => ({
@@ -85,7 +84,7 @@ export const ALIGN_BONUS = 5;
  */
 /** Pure: +ALIGN_BONUS confidence (max 95) when 1m, 5m and 15m all lead with a setup on the signal's side. */
 function aligned(sig: ProSignal, frames: { interval: Interval; result: ScanResult }[]): ProSignal {
-  if (!sig.ok || sig.side === "WAIT" || sig.analysisOnly) return sig;
+  if (!sig.ok || sig.side === "WAIT") return sig;
   const lead = (iv: Interval) => { const r = frames.find((f) => f.interval === iv)?.result; return (r?.best ?? r?.candidates[0])?.side; };
   if (!(["1m", "5m", "15m"] as Interval[]).every((iv) => lead(iv) === sig.side)) return sig;
   return { ...sig, confidence: Math.min(95, sig.confidence + ALIGN_BONUS), reason: `${sig.reason} · 1m, 5m and 15m aligned` };
@@ -148,23 +147,15 @@ export async function scanProSignal(symbol: string, candlesFn: CandlesFn, now = 
   }))).filter((f): f is { interval: Interval; result: ScanResult; smc: FrameSmc; series: Series; i: number; spread: number | undefined; momentum: MomentumRead } => !!f);
   if (frames.length === 0) return { ok: false, error: lastError };
   const omega = buildOmegaDecision(symbol, frames, now, Math.max(60, pro.engine.confirmedThreshold));
-  if (!omega.signal) {
-    if (!omega.analysis) return { ok: false, error: "Fresh multi-timeframe direction data unavailable" };
-    return {
-      ok: true, side: omega.analysis.side, analysisOnly: true, id: `analysis:${symbol}:${now}`, interval: "15m",
-      entry: omega.currentPrice ?? 0, stopLoss: 0, takeProfit: 0, confidence: omega.analysis.confidence,
-      grade: omega.analysis.grade, strategy: omega.analysis.strategy, reason: `${omega.analysis.reason} · No confirmed entry; order execution is blocked`,
-      scores: omega.scores, omega,
-    };
-  }
+  if (!omega.signal) return { ok: true, side: "WAIT", reason: omega.reasons.join(" · "), omega };
   const sig = toSignal(omega.signal, omega.signal.interval, false);
-  if (!sig.ok || sig.side === "WAIT" || sig.analysisOnly) return sig;
+  if (!sig.ok || sig.side === "WAIT") return sig;
   const verdict = referee ? await referee(symbol).catch(() => null) : null;
   const act = refereeAction(sig.side, verdict);
   // Gemini can only add confidence when it agrees, never turn a Pro signal into WAIT.
   const out = act === "agree" && verdict ? { ...sig, confidence: Math.min(95, sig.confidence + 5), reason: `${sig.reason} · Gemini agrees: ${verdict.reason}` } : sig;
   const graded = withMomentum(out, frames.map((f) => f.momentum));
-  return graded.ok && graded.side !== "WAIT" && !graded.analysisOnly ? { ...graded, scores: omega.scores, omega, expiresAt: omega.signal.expiresAt, reason: `${graded.reason} · ${omega.scores.text}` } : graded;
+  return graded.ok && graded.side !== "WAIT" ? { ...graded, scores: omega.scores, omega, expiresAt: omega.signal.expiresAt, reason: `${graded.reason} · ${omega.scores.text}` } : graded;
 }
 
 /** Pure: turn a no-setup moment into a direction-score signal (BUY/SELL from the scores, stop/target from the plan). */
@@ -180,7 +171,7 @@ export function noWait(why: string, frames: { interval: Interval; smc: FrameSmc;
 
 /** Pure: grade a signal on the latest closed candles (A+…C); every grade trades, the grade only adjusts confidence. */
 export function withMomentum(sig: ProSignal, reads: MomentumRead[]): ProSignal {
-  if (!sig.ok || sig.side === "WAIT" || sig.analysisOnly || reads.length === 0) return sig;
+  if (!sig.ok || sig.side === "WAIT" || reads.length === 0) return sig;
   const q = momentumQuality(sig.side, reads);
   const momentum = reads.map((r) => r.text).join(" · ");
   const confidence = Math.max(5, Math.min(95, sig.confidence + q.delta));
@@ -191,21 +182,13 @@ export function withMomentum(sig: ProSignal, reads: MomentumRead[]): ProSignal {
 export type ChartSignal = {
   symbol: string; side: string; entry: number; stopLoss: number; takeProfit: number;
   confidence: string; confidencePct?: number; rationale: string; riskReward?: number;
-  confluences?: string[]; warnings?: string[]; model?: string; timeframe?: string; grade?: string; analysisOnly?: boolean;
+  confluences?: string[]; warnings?: string[]; model?: string; timeframe?: string; grade?: string;
 };
 
 /** Pure: turn an AutoTrader Pro decision into a chart-scanner signal. */
 export function proToChart(symbol: string, pro: Extract<ProSignal, { ok: true }>): ChartSignal & { timeframe: string } {
   if (pro.side === "WAIT") {
     return { symbol, side: "WAIT", entry: 0, stopLoss: 0, takeProfit: 0, confidence: "low", rationale: `AutoTrader Pro: ${pro.reason}`, model: "AutoTrader Pro", timeframe: "All frames · no setup", warnings: ["No setup on 1m–1h yet. Scan again shortly."], grade: "—" };
-  }
-  if (pro.analysisOnly) {
-    return {
-      symbol, side: pro.side, entry: pro.omega.currentPrice ?? 0, stopLoss: 0, takeProfit: 0,
-      confidence: "low", confidencePct: Math.round(pro.confidence), rationale: `Directional analysis only · Quality ${pro.grade} · ${pro.reason}`,
-      model: "AutoTrader Pro", timeframe: "Multi-timeframe", warnings: ["No confirmed entry; this directional read cannot be executed."],
-      grade: pro.grade, analysisOnly: true,
-    };
   }
   const risk = Math.abs(pro.entry - pro.stopLoss);
   return {
@@ -223,7 +206,7 @@ export function proToChart(symbol: string, pro: Extract<ProSignal, { ok: true }>
  * disagreement is flagged); without a Pro setup the chart reading stands, marked unconfirmed.
  */
 export function chartWithPro<T extends ChartSignal>(chart: T, pro: ProSignal): T {
-  if (!pro.ok || pro.side === "WAIT" || pro.analysisOnly) {
+  if (!pro.ok || pro.side === "WAIT") {
     const why = pro.ok ? pro.reason : pro.error;
     return { ...chart, warnings: [...(chart.warnings ?? []), `AutoTrader Pro has no live setup (${why.slice(0, 120)}) — chart reading only.`] };
   }

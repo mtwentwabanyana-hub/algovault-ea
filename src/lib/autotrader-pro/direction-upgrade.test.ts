@@ -39,7 +39,7 @@ describe("strategy library", () => {
 });
 
 describe("Omega does not force trades on quiet prices", () => {
-  it("returns directional analysis without a qualified closed-candle setup", async () => {
+  it("returns WAIT without a qualified closed-candle setup", async () => {
     const { scanProSignal } = await import("./pro-signal");
     const now = Date.UTC(2026, 10, 20, 10, 0);
     const ms: Record<string, number> = { "1m": 60e3, "5m": 300e3, "15m": 900e3 };
@@ -52,8 +52,8 @@ describe("Omega does not force trades on quiet prices", () => {
       return { ok: true as const, candles };
     };
     const out = await scanProSignal("EURUSD", candlesFn as never, now);
-    expect(out).toMatchObject({ ok: true, analysisOnly: true, side: "BUY" });
-    if (!out.ok || out.side === "WAIT" || out.analysisOnly !== true) throw new Error("Expected analysis-only decision");
+    expect(out).toMatchObject({ ok: true, side: "WAIT" });
+    if (!out.ok || out.side !== "WAIT") throw new Error("Expected no-trade decision");
     expect(out.omega?.executionEligible).toBe(false);
   });
 });

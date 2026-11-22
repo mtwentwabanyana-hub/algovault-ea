@@ -50,10 +50,7 @@ export async function omegaPreflight(platform: Platform, token: string, x: Omega
   if (lock.data?.value === "true") return fail("Omega emergency entry lock — new trades stopped; broker protection remains active");
   if (x.expiresAt !== undefined && Date.now() >= x.expiresAt) return fail("Signal expired — not sent");
   const signal = await liveOmegaSignal(x.symbol);
-  if (!signal.ok) return fail(signal.error);
-  if (signal.side === "WAIT") return fail(signal.reason);
-  if (signal.analysisOnly) return fail("Directional analysis only — no confirmed entry; not sent");
-  if (signal.side !== x.side) return fail("Omega direction changed — not sent");
+  if (!signal.ok || signal.side === "WAIT" || signal.side !== x.side) return fail(signal.ok ? signal.side === "WAIT" ? signal.reason : "Omega direction changed — not sent" : signal.error);
   if (x.signalId && signal.id !== x.signalId) return fail("Signal changed since approval — not sent");
   const summary = await mtAccountSummary(platform, token);
   if (!summary.ok || !summary.info.currency) return fail("Broker account currency unavailable");
