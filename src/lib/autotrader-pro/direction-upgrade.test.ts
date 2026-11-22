@@ -53,7 +53,7 @@ describe("Omega does not force trades on quiet prices", () => {
     };
     const out = await scanProSignal("EURUSD", candlesFn as never, now);
     expect(out).toMatchObject({ ok: true, analysisOnly: true, side: "BUY" });
-    if (!out.ok || !out.analysisOnly) throw new Error("Expected analysis-only decision");
+    if (!out.ok || out.side === "WAIT" || out.analysisOnly !== true) throw new Error("Expected analysis-only decision");
     expect(out.omega?.executionEligible).toBe(false);
   });
 });

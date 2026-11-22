@@ -62,8 +62,8 @@ export function withTpSl(sig: ProSignal, plan: TpSlPlan | undefined): ProSignal 
 
 export type ProSignal =
   | { ok: true; side: Side; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; confirmed?: boolean; mode?: "trend" | "range" | "transition"; breakout?: boolean; grade?: QualityGrade; momentum?: string; scores?: DirectionScores; omega?: OmegaDecision; expiresAt?: number; analysisOnly?: false }
-  | { ok: true; side: Side; analysisOnly: true; confidence: number; strategy: string; reason: string; grade: QualityGrade; scores: DirectionScores; omega: OmegaDecision }
-  | { ok: true; side: "WAIT"; reason: string; omega?: OmegaDecision }
+  | { ok: true; side: Side; analysisOnly: true; id: string; interval: Interval; entry: number; stopLoss: number; takeProfit: number; confidence: number; strategy: string; reason: string; grade: QualityGrade; scores: DirectionScores; omega: OmegaDecision }
+  | { ok: true; side: "WAIT"; analysisOnly?: false; reason: string; omega?: OmegaDecision }
   | { ok: false; error: string };
 
 const toSignal = (best: Signal, interval: Interval, early: boolean): ProSignal => ({
@@ -151,7 +151,8 @@ export async function scanProSignal(symbol: string, candlesFn: CandlesFn, now = 
   if (!omega.signal) {
     if (!omega.analysis) return { ok: false, error: "Fresh multi-timeframe direction data unavailable" };
     return {
-      ok: true, side: omega.analysis.side, analysisOnly: true, confidence: omega.analysis.confidence,
+      ok: true, side: omega.analysis.side, analysisOnly: true, id: `analysis:${symbol}:${now}`, interval: "15m",
+      entry: omega.currentPrice ?? 0, stopLoss: 0, takeProfit: 0, confidence: omega.analysis.confidence,
       grade: omega.analysis.grade, strategy: omega.analysis.strategy, reason: `${omega.analysis.reason} · No confirmed entry; order execution is blocked`,
       scores: omega.scores, omega,
     };

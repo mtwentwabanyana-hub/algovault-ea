@@ -103,7 +103,7 @@ describe("Omega shared decision rules", () => {
   it("the trading-app scan returns BUY/SELL analysis, not WAIT, without authorizing a flat-market entry", async () => {
     const out = await scanProSignal("EURUSD", async ({ data }) => ({ ok: true, candles: candles(data.interval) }), now);
     expect(out).toMatchObject({ ok: true, side: "BUY", analysisOnly: true, grade: "C" });
-    if (!out.ok || !out.analysisOnly) throw new Error("Expected a directional-only analysis");
+    if (!out.ok || out.side === "WAIT" || out.analysisOnly !== true) throw new Error("Expected a directional-only analysis");
     expect(out.omega.analysis).toMatchObject({ side: "BUY", grade: "C" });
     expect(out.omega.signal).toBeUndefined();
     expect(out.omega.marketEligible).toBe(false);
