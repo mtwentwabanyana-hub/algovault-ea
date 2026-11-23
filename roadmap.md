@@ -1,3 +1,8 @@
+## Current request (Omega intelligence for both autotrader paths)
+- [ ] Share adaptive BUY/SELL signal selection and market-based TP/SL intelligence across AutoTrader Pro and the trading-app robot, using the existing credit-free engine.
+- [ ] Keep live trade exits broker-managed by their protective TP/SL; do not add app-side live closing.
+- [ ] Add focused policy and risk-plan tests; verify the preview and current build.
+
 # Migration into this project (from algovault-ea-bea0eb83-main_2.zip, Nov 20 2026)
 - [x] Code, database structure, sign-in settings and file storage moved; checks pass (463 + 2); mentor sign-up and Mentor ID verified (test account removed).
 - [ ] Re-upload the latest Android file on /upload-app — the live copy sits in the old project's storage.
