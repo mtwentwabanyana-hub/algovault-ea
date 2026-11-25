@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildSeries } from "./indicators";
 import { backtestStrategy } from "./backtest";
-import { closedIndex, DEFAULT_ENGINE, runEngine, type ScanResult } from "./engine";
+import { closedIndex, DEFAULT_ENGINE, omegaModeForMarket, omegaScoreAdjustment, runEngine, type ScanResult } from "./engine";
 import { cleanSymbols } from "./store";
 import { pickTimeframe, SCAN_INTERVALS } from "./timeframes";
 import { accountState, LIVE_ASSUME_OPEN_MS } from "./account";
 import { manageTrade, positionSize, RISK_PRESETS, riskGate, type AccountState, type ManagedTrade } from "./risk";
 import { STRATEGIES } from "./strategies";
-import type { Candle, Signal } from "./types";
+import type { Candle, MarketRead, Signal } from "./types";
 import type { JournalRecord } from "@/lib/trade-log";
 
 const balanced = RISK_PRESETS.balanced;
@@ -74,6 +74,23 @@ describe("AutoTrader Pro analysis without look-ahead", () => {
     expect(closedIndex(c, MIN, 5 * MIN)).toBe(4);
   });
 
+  it("keeps signal selection tied to market analysis rather than configured trading sessions", () => {
+    const c = walk(500);
+    const i = 300;
+    const base = { symbol: "TEST", interval: "1m" as const, risk: balanced, ctx: {}, now: c[i].t + MIN };
+    const enabled = runEngine(buildSeries(c), i, { ...base, settings: DEFAULT_ENGINE });
+    const sessionsDisabled = runEngine(buildSeries(c), i, {
+      ...base,
+      settings: { ...DEFAULT_ENGINE, sessions: { asia: false, london: false, newYork: false } },
+    });
+    const plans = (r: ScanResult) => r.candidates.map(({ strategy, side, entry, stopLoss, takeProfit, confidence }) => ({ strategy, side, entry, stopLoss, takeProfit, confidence }));
+    expect(sessionsDisabled.candidates.length).toBeGreaterThan(0);
+    expect(plans(sessionsDisabled)).toEqual(plans(enabled));
+    for (const s of sessionsDisabled.candidates) {
+      expect(s.side === "BUY" ? s.stopLoss < s.entry && s.takeProfit > s.entry : s.takeProfit < s.entry && s.stopLoss > s.entry).toBe(true);
+    }
+  });
+
   it("backtests fill at the next bar's open plus slippage, after the signal bar", () => {
     const c = walk(900);
     const s = buildSeries(c);
@@ -99,6 +116,37 @@ describe("AutoTrader Pro analysis without look-ahead", () => {
     const a = runEngine(buildSeries(c), i, input), b = runEngine(buildSeries(future), i, input);
     expect(b.summary).toBe(a.summary);
     expect(b.candidates.map((x) => [x.strategy, x.side, x.confidence])).toEqual(a.candidates.map((x) => [x.strategy, x.side, x.confidence]));
+  });
+});
+
+describe("Omega market adaptation", () => {
+  const market = (patch: Partial<MarketRead> = {}): MarketRead => ({
+    regime: "ranging", tags: ["ranging"], trend: "neutral", volatility: "normal", atr: 1, atrRank: 0.5, adx: 15, notes: [], ...patch,
+  });
+
+  it("selects fast mode from breakouts or elevated volatility with directional strength", () => {
+    expect(omegaModeForMarket(market({ tags: ["breakout"] }))).toBe("fast");
+    expect(omegaModeForMarket(market({ volatility: "high", adx: 20 }))).toBe("fast");
+    expect(omegaModeForMarket(market({ volatility: "extreme", adx: 20 }))).toBe("fast");
+  });
+
+  it("selects range mode only for weak, neutral markets and otherwise stays normal", () => {
+    expect(omegaModeForMarket(market({ adx: 21 }))).toBe("range");
+    expect(omegaModeForMarket(market({ regime: "low_volatility", tags: ["low_volatility"], volatility: "low", adx: 21 }))).toBe("range");
+    expect(omegaModeForMarket(market({ adx: 22 }))).toBe("normal");
+    expect(omegaModeForMarket(market({ trend: "bullish", adx: 25 }))).toBe("normal");
+  });
+
+  it("re-weights strategy families to fit fast, range, and normal market conditions", () => {
+    expect(omegaScoreAdjustment("fast", "transition")).toBe(6);
+    expect(omegaScoreAdjustment("fast", "trend")).toBe(1);
+    expect(omegaScoreAdjustment("fast", "range")).toBe(0);
+    expect(omegaScoreAdjustment("range", "range")).toBe(6);
+    expect(omegaScoreAdjustment("range", "transition")).toBe(1);
+    expect(omegaScoreAdjustment("range", "trend")).toBe(-4);
+    expect(omegaScoreAdjustment("normal", "trend")).toBe(4);
+    expect(omegaScoreAdjustment("normal", "transition")).toBe(1);
+    expect(omegaScoreAdjustment("normal", "range")).toBe(-2);
   });
 });
 

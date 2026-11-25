@@ -6,6 +6,7 @@ import { bandTarget, MAX_TARGET_RR, MIN_TARGET_RR } from "./target-band";
 import { candleCheck, readCandles } from "./candles";
 import { SCAN_BOOK } from "./strategy-policy";
 import { STRATEGIES, type Params, type StrategyContext, type StrategyDef } from "./strategies";
+import { bookMode, type BookMode } from "./strategy-book";
 import type { MtfMode } from "./mtf";
 import { TREND_FOLLOWERS, type Adaptation, type ChangeRead } from "./market-change";
 import type { Candle, Candidate, Interval, MarketRead, Side, Signal, StrategyId } from "./types";
@@ -71,6 +72,26 @@ export interface ScanResult {
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const MIN_PERF_TRADES = 15;
 
+export type OmegaMode = "fast" | "range" | "normal";
+
+/** Omega classifies the current candle market, never the clock or a trading session. */
+export function omegaModeForMarket(market: MarketRead): OmegaMode {
+  if (market.tags.includes("breakout") || ((market.volatility === "high" || market.volatility === "extreme") && market.adx >= 20)) {
+    return "fast";
+  }
+  if ((market.regime === "ranging" || market.volatility === "low") && market.trend === "neutral" && market.adx < 22) {
+    return "range";
+  }
+  return "normal";
+}
+
+/** Small score shifts prefer strategies that fit current conditions; this is not a win probability. */
+export function omegaScoreAdjustment(mode: OmegaMode, family: BookMode): number {
+  if (mode === "fast") return family === "transition" ? 6 : family === "trend" ? 1 : 0;
+  if (mode === "range") return family === "range" ? 6 : family === "transition" ? 1 : -4;
+  return family === "trend" ? 4 : family === "transition" ? 1 : -2;
+}
+
 /** UTC session windows used by the trading session filter. */
 export function sessionOpen(s: EngineSettings["sessions"], now: number) {
   const h = new Date(now).getUTCHours();
@@ -121,6 +142,7 @@ export function adaptScore(score: number, id: StrategyId, side: Side, reversal: 
 /** Runs every strategy on bar i (closed bars only), selects suited ones, scores and resolves conflicts. */
 export function runEngine(s: Series, i: number, input: EngineInput): ScanResult {
   const market = classifyMarket(s, i);
+  const omegaMode = omegaModeForMarket(market);
   const { settings, risk, perf = {} } = input;
   const sess = sessionOpen(settings.sessions, input.now);
   const ctx: StrategyContext = { ...input.ctx, sessionOk: sess.ok, sessionNote: sess.note, maxSpreadAtr: risk.maxSpreadAtr };
@@ -147,6 +169,8 @@ export function runEngine(s: Series, i: number, input: EngineInput): ScanResult 
     const lv = planLevels(c.side, c.entry, c.structuralStop, market.atr, market.volatility, risk, c.structuralTarget, turningPoints(s, i, c.side), targetPlan(s, i, c.side, market));
     const missing = [...c.missing];
     const extra: string[] = [];
+    const omegaAdjustment = omegaScoreAdjustment(omegaMode, bookMode(def.id));
+    if (omegaAdjustment !== 0) extra.push(`Omega ${omegaMode} fit ${omegaAdjustment > 0 ? "+" : ""}${omegaAdjustment} score`);
     if (c.strategy !== "candles") {
       const ck = candleCheck(candleRead, c.side === "BUY" ? 1 : -1);
       if (ck.confirm) extra.push(ck.confirm);
@@ -160,7 +184,7 @@ export function runEngine(s: Series, i: number, input: EngineInput): ScanResult 
     const adPre = adaptScore(0, def.id, c.side, def.reversal, ad);
     missing.push(...adPre.missing);
     const cand: Candidate = { ...c, confirmations: [...c.confirmations, ...extra, ...adPre.notes], missing, stage: missing.length ? "early" : "confirmed" };
-    const confidence = adaptScore(scoreCandidate(cand, def, market, p), def.id, c.side, def.reversal, ad).score;
+    const confidence = adaptScore(scoreCandidate(cand, def, market, p) + omegaAdjustment, def.id, c.side, def.reversal, ad).score;
     all.push({
       ...cand, id: `${input.symbol}:${def.id}:${c.side}:${bar.t}`, symbol: input.symbol, interval: input.interval,
       stopLoss: lv.stopLoss, takeProfit: bandTarget(c.side, c.entry, lv.stopLoss, lv.takeProfit), rr: Math.min(MAX_TARGET_RR, Math.max(MIN_TARGET_RR, lv.rr)), confidence, strength: strengthOf(confidence),
@@ -193,10 +217,11 @@ export function runEngine(s: Series, i: number, input: EngineInput): ScanResult 
   const watchlist = all.filter((x) => x !== best && !early.includes(x));
   const label = REGIME_LABEL[market.regime];
   const top = best ?? all[0];
-  const summary = best
+  const summaryBody = best
     ? `${best.stage === "confirmed" ? "Confirmed" : "Early"} ${best.side} from ${best.strategyName} (score ${best.confidence}) in a ${label.toLowerCase()} market.`
     : top
       ? `Best available setup: ${top.stage} ${top.side} from ${top.strategyName} (score ${top.confidence}). Waiting on: ${top.missing.slice(0, 2).join("; ") || "score threshold"}.`
       : `${label}: no strategy has a setup on this bar. ${blockers[0]?.text ?? ""}`.trim();
+  const summary = `Omega ${omegaMode} · ${summaryBody}`;
   return { market, active, inactive, candidates: all, best, early, watchlist, blockers, conflict, summary, change: input.change };
 }

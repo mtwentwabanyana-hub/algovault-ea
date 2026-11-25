@@ -7,7 +7,7 @@ import { connectedAccount, MAX_TRADES_PER_EXECUTION, parseTradeCount } from "@/l
 import { proActions, useProState } from "@/lib/autotrader-pro/store";
 import { REGIME_LABEL } from "@/lib/autotrader-pro/regime";
 import { strategyById } from "@/lib/autotrader-pro/strategies";
-import type { ScanResult } from "@/lib/autotrader-pro/engine";
+import { omegaModeForMarket, type ScanResult } from "@/lib/autotrader-pro/engine";
 import type { FrameSummary } from "@/lib/autotrader-pro/timeframes";
 import type { SymbolScan } from "@/lib/autotrader-pro/useAutoTraderPro";
 import type { Signal } from "@/lib/autotrader-pro/types";
@@ -172,6 +172,7 @@ export function MarketPanel({ scan, now, onExecute }: { scan?: SymbolScan; now: 
     );
   }
   const r = scan.result, m = r.market;
+  const omegaMode = omegaModeForMarket(m);
   const best = r.best;
   const toExecute = onExecute ? marketSignal(r, now) : undefined;
   return (
@@ -180,6 +181,7 @@ export function MarketPanel({ scan, now, onExecute }: { scan?: SymbolScan; now: 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <Stat label="Timeframe" value={scan.interval ? `${scan.interval} · auto` : "auto"} />
           <Stat label="Condition" value={REGIME_LABEL[m.regime]} />
+          <Stat label="Omega mode" value={omegaMode} tone={omegaMode === "fast" ? "text-destructive" : "text-primary"} />
           <Stat label="Trend" value={m.trend} tone={m.trend === "bullish" ? "text-primary" : m.trend === "bearish" ? "text-destructive" : ""} />
           <Stat label="Volatility" value={`${m.volatility} · ${pct(m.atrRank)}`} />
           <Stat label="Price" value={fmt(scan.price)} />
