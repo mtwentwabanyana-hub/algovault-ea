@@ -76,6 +76,17 @@ const DIRECTION_FRAMES = new Set<Interval>(["5m", "15m"]);
 /** Confidence bonus when the leading setups on 1m, 5m and 15m all point the same way. */
 export const ALIGN_BONUS = 5;
 
+/** A 1m countertrend idea needs a confirmed 5m setup when both slower charts still trend the other way. */
+function fastCountertrendBlocked(side: Side, frames: { interval: Interval; result: ScanResult }[]): boolean {
+  const five = frames.find((f) => f.interval === "5m");
+  const fifteen = frames.find((f) => f.interval === "15m");
+  if (!five || !fifteen) return false;
+  const opposite = side === "BUY" ? "bearish" : "bullish";
+  const fiveStrong = five.result.market.trend === opposite && five.result.market.adx >= 20;
+  const fifteenStrong = fifteen.result.market.trend === opposite && fifteen.result.market.adx >= 22;
+  return fiveStrong && fifteenStrong && five.result.best?.side !== side;
+}
+
 /**
  * Pure: the 5m–1h setups vote the direction (confidence x timeframe weight, 15m heaviest). A confirmed best on the
  * chosen frame is used when it agrees with that direction; otherwise the strongest setup on the direction
@@ -96,12 +107,14 @@ export function proDecision(chosen: { interval: Interval; result: ScanResult } |
     for (const sig of [f.result.best, ...f.result.early, ...f.result.candidates]) {
       if (!sig || seen.has(sig.id) || (sig.side !== "BUY" && sig.side !== "SELL") || !fits(sig)) continue;
       seen.add(sig.id);
+      if (f.interval === "1m" && fastCountertrendBlocked(sig.side, frames)) continue;
       all.push({ sig, interval: f.interval, w: TF_WEIGHT[f.interval] ?? 1 });
     }
   }
-  const best = chosen?.result.best && fits(chosen.result.best) ? chosen.result.best : undefined;
+  const best = chosen?.result.best && fits(chosen.result.best)
+    && !(chosen.interval === "1m" && fastCountertrendBlocked(chosen.result.best.side, frames))
+    ? chosen.result.best : undefined;
   if (all.length === 0) {
-    if (chosen && best && best.stage === "confirmed") return toSignal(best, chosen.interval, false);
     return { ok: true, side: "WAIT", reason: chosen ? chosen.result.conflict ?? chosen.result.summary : "No timeframe has a setup yet" };
   }
   const voteOf = (list: typeof all) => {

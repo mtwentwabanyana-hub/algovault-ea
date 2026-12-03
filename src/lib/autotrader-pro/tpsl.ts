@@ -81,15 +81,11 @@ function stopFor(side: Side, entry: number, f: Frames, s: TpSlSettings) {
   const one = f["1m"] ?? f["5m"]!, five = f["5m"] ?? one, d = sideOf(side);
   const atr = five.atr || one.atr, vol = five.volatility;
   const below = (x: number | undefined) => x !== undefined && Number.isFinite(x) && (x - entry) * d < 0;
-  const cand: { x: number; label: string }[] = [];
-  const add = (x: number | undefined, label: string) => { if (below(x)) cand.push({ x: x!, label }); };
+  const cand: { x: number; label: string; timeframe: string }[] = [];
+  const add = (x: number | undefined, label: string, timeframe: string) => { if (below(x)) cand.push({ x: x!, label, timeframe }); };
   for (const [tf, fr] of [["1M", f["1m"]], ["5M", f["5m"]], ["15M", f["15m"]], ["30M", f["30m"]], ["1H", f["1h"]]] as const) {
     if (!fr) continue;
     const m = fr.smc;
-    if (m.sweep?.side === side) add(m.sweep.level, `${tf} liquidity sweep ${side === "BUY" ? "low" : "high"}`);
-    if (m.orderBlock?.side === side) add(side === "BUY" ? m.orderBlock.bottom : m.orderBlock.top, `${tf} order block invalidation`);
-    const swing = (side === "BUY" ? m.ssl : m.bsl).filter(below).sort((a, b) => (b - a) * d)[0];
-    add(swing, `${tf} swing ${side === "BUY" ? "low" : "high"}`);
     if (tf === "15M" || tf === "1H") add(side === "BUY" ? m.rangeLow : m.rangeHigh, `${tf} structure invalidation`);
   }
   const minDist = atr * 0.3, mult = s.atrMult[vol];
