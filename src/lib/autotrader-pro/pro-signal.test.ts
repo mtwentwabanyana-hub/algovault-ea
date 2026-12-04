@@ -14,6 +14,11 @@ describe("home robot uses AutoTrader Pro signals", () => {
   it("passes a confirmed signal through with its own stop and target", () => {
     expect(proDecision({ interval: "30m", result: r({ best: sig("confirmed") }) })).toMatchObject({ side: "BUY", interval: "30m", stopLoss: 99, takeProfit: 101.5 });
   });
+  it("includes the closed-candle entry reading in the robot signal explanation", () => {
+    const best = { ...sig("confirmed"), confirmations: ["Trend aligned", "Candles: Inside-bar bullish breakout (compression → strong close)"], missing: [] };
+    const result = proDecision({ interval: "15m", result: r({ best }) });
+    expect(result.ok && result.side !== "WAIT" ? result.reason : "").toContain("Entry candle: Inside-bar bullish breakout");
+  });
   it("gives the strongest early setup from any timeframe when nothing is confirmed", () => {
     const chosen = { interval: "15m" as const, result: base };
     const other = { interval: "5m" as const, result: r({ early: [sig("early", 40), sig("early", 65, "SELL")] }) };

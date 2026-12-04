@@ -64,11 +64,15 @@ export type ProSignal =
   | { ok: true; side: "WAIT"; reason: string }
   | { ok: false; error: string };
 
-const toSignal = (best: Signal, interval: Interval, early: boolean): ProSignal => ({
-  ok: true, side: best.side, id: best.id, interval, entry: best.entry, stopLoss: best.stopLoss, takeProfit: best.takeProfit,
-  confidence: best.confidence, strategy: best.strategyName, confirmed: !early, mode: bookMode(best.strategy), breakout: isBreakout(best.strategy),
-  reason: `${interval} · ${best.strategyName}${early ? " (early setup)" : ""}: ${best.reason}`,
-});
+const toSignal = (best: Signal, interval: Interval, early: boolean): ProSignal => {
+  const candleEvidence = best.confirmations.find((item) => item.startsWith("Candles:"))
+    ?? best.missing.find((item) => item.startsWith("Candles show") || item.includes("doji"));
+  return {
+    ok: true, side: best.side, id: best.id, interval, entry: best.entry, stopLoss: best.stopLoss, takeProfit: best.takeProfit,
+    confidence: best.confidence, strategy: best.strategyName, confirmed: !early, mode: bookMode(best.strategy), breakout: isBreakout(best.strategy),
+    reason: `${interval} · ${best.strategyName}${early ? " (early setup)" : ""}: ${best.reason}${candleEvidence ? ` · Entry candle: ${candleEvidence.replace(/^Candles:\s*/, "")}` : ""}`,
+  };
+};
 
 /** Direction comes from 5m + 15m with 15m leading; 1m only times entries. */
 const TF_WEIGHT: Record<string, number> = { "1m": 1, "5m": 3, "15m": 4 };

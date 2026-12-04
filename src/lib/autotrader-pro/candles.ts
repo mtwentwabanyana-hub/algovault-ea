@@ -52,6 +52,16 @@ export function readCandles(s: Series, i: number): CandleRead {
   if (c0.h > c1.h && c0.l < c1.l && c0.up && c0.bodyR >= 0.5 && c0.c > c1.h && fell) add("Bullish outside reversal", 1, 2.5, 2);
   if (c0.h > c1.h && c0.l < c1.l && c0.dn && c0.bodyR >= 0.5 && c0.c < c1.l && rose) add("Bearish outside reversal", -1, 2.5, 2);
 
+  // A compressed inside bar only becomes a directional entry pattern after a strong closed-bar break.
+  const inside = c1.h <= c2.h && c1.l >= c2.l;
+  const breakoutClose = c0.bodyR >= 0.55 && c0.rng >= 0.6 * a;
+  if (inside && breakoutClose && c0.up && c0.c > c2.h && (c0.c - c0.l) / c0.rng >= 0.75) {
+    add("Inside-bar bullish breakout (compression → strong close)", 1, 2.5, 3);
+  }
+  if (inside && breakoutClose && c0.dn && c0.c < c2.l && (c0.h - c0.c) / c0.rng >= 0.75) {
+    add("Inside-bar bearish breakout (compression → strong close)", -1, 2.5, 3);
+  }
+
   // Three-bar
   if (c2.dn && big(c2) && small(c1) && c0.up && c0.c > c2.mid) add("Morning star", 1, 3, 3);
   if (c2.up && big(c2) && small(c1) && c0.dn && c0.c < c2.mid) add("Evening star", -1, 3, 3);

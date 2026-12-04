@@ -27,4 +27,23 @@ describe("AutoTrader Pro candle reading", () => {
     expect(candleCheck(read, 1).missing).toContain("selling pressure");
   });
 
+
+  it("recognizes an inside-bar compression only after a strong bullish close breaks the mother bar", () => {
+    const cs = quiet();
+    at(cs, 100, 101.2, 99.4, 100.2); // mother bar
+    at(cs, 100.2, 100.8, 99.8, 100.4); // inside bar
+    at(cs, 100.4, 101.9, 100.2, 101.8); // closed breakout
+    const read = readCandles(buildSeries(cs), cs.length - 1);
+    expect(read.patterns).toContainEqual(expect.objectContaining({ name: "Inside-bar bullish breakout (compression → strong close)", dir: 1, weight: 2.5, bars: 3 }));
+    expect(candleCheck(read, 1).confirm).toContain("Inside-bar bullish breakout");
+  });
+
+  it("does not call an inside-bar wick through the range a breakout without a closing break", () => {
+    const cs = quiet();
+    at(cs, 100, 101.2, 99.4, 100.2);
+    at(cs, 100.2, 100.8, 99.8, 100.4);
+    at(cs, 100.4, 101.9, 100.2, 100.9); // wick above, close still inside
+    const read = readCandles(buildSeries(cs), cs.length - 1);
+    expect(read.patterns.some((pattern) => pattern.name.includes("Inside-bar bullish breakout"))).toBe(false);
+  });
 });
