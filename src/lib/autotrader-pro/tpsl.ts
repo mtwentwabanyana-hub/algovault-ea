@@ -86,7 +86,10 @@ function stopFor(side: Side, entry: number, f: Frames, s: TpSlSettings) {
   for (const [tf, fr] of [["1M", f["1m"]], ["5M", f["5m"]], ["15M", f["15m"]], ["30M", f["30m"]], ["1H", f["1h"]]] as const) {
     if (!fr) continue;
     const m = fr.smc;
-    if (tf === "15M" || tf === "1H") add(side === "BUY" ? m.rangeLow : m.rangeHigh, `${tf} structure invalidation`);
+    for (const level of side === "BUY" ? m.ssl : m.bsl) {
+      add(level, `${tf} ${side === "BUY" ? "swing low" : "swing high"}`, tf);
+    }
+    if (tf === "15M" || tf === "1H") add(side === "BUY" ? m.rangeLow : m.rangeHigh, `${tf} structure invalidation`, tf);
   }
   const minDist = atr * 0.3, mult = s.atrMult[vol];
   // Most relevant = nearest structure that is not inside the noise; 1H levels only when nothing nearer qualifies.

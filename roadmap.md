@@ -1,8 +1,8 @@
 ## Current request (AutoTrader strategies + timeframe decisions)
-- [ ] Strengthen the shared AutoTrader strategy engine for 1m timing, 5m confirmation, and 15m market context.
-- [ ] Expand closed-candle pattern and structure/momentum analysis, especially for fast 1m direction changes.
-- [ ] Use wider evidence-based protective stops without raising the risk budget, with one average market-based target.
-- [ ] Add focused tests and verify the completed signal flow; keep live exits broker-managed and avoid paid AI calls.
+- [x] Strengthen the shared AutoTrader strategy engine for 1m timing, 5m confirmation, and 15m market context.
+- [x] Expand closed-candle pattern and structure/momentum analysis, especially for fast 1m direction changes.
+- [x] Use wider evidence-based protective stops without raising the risk budget, with one average market-based target.
+- [x] Add focused tests and verify the completed signal flow; keep live exits broker-managed and avoid paid AI calls. Resolve the TP/SL compile error; preview build and all 181 AutoTrader Pro tests pass.
 
 ## Current request (Omega intelligence for both autotrader paths)
 - [x] Share adaptive BUY/SELL signal selection and market-based TP/SL intelligence across AutoTrader Pro and the trading-app robot, using the existing credit-free engine.

@@ -81,6 +81,7 @@ function fastCountertrendBlocked(side: Side, frames: { interval: Interval; resul
   const five = frames.find((f) => f.interval === "5m");
   const fifteen = frames.find((f) => f.interval === "15m");
   if (!five || !fifteen) return false;
+  if (!five.result.market || !fifteen.result.market) return false;
   const opposite = side === "BUY" ? "bearish" : "bullish";
   const fiveStrong = five.result.market.trend === opposite && five.result.market.adx >= 20;
   const fifteenStrong = fifteen.result.market.trend === opposite && fifteen.result.market.adx >= 22;
